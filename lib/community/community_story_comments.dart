@@ -50,6 +50,7 @@ class _CommentsState extends State<_Comments> with WidgetsBindingObserver {
   String? _cursor;
   String? _loadError;
   String? _sendError;
+  DateTime? _suspendedUntil;
   bool _loading = false;
   bool _sending = false;
   bool _expired = false;
@@ -146,7 +147,11 @@ class _CommentsState extends State<_Comments> with WidgetsBindingObserver {
       if (code == 'not-found') {
         _expire();
       } else {
-        setState(() => _sendError = code);
+        setState(() {
+          _sendError = code;
+          _suspendedUntil =
+              error is CommunityStoryException ? error.suspendedUntil : null;
+        });
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -231,9 +236,11 @@ class _CommentsState extends State<_Comments> with WidgetsBindingObserver {
                 )),
                 if (_sendError != null)
                   Text(
-                      _sendError == 'unavailable'
-                          ? l.communityOffline
-                          : l.getText('bingo_story_comment_error'),
+                      _suspendedUntil != null
+                          ? l.suspended(context, _suspendedUntil!)
+                          : _sendError == 'unavailable'
+                              ? l.communityOffline
+                              : l.getText('bingo_story_comment_error'),
                       style: theme.bodySmall.copyWith(color: theme.error)),
                 CommunityWritingAccess(
                     child: Row(

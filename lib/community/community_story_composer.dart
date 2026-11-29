@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -12,13 +14,20 @@ import 'community_story_messages.dart';
 Future<String?> showCommunityStoryComposer(
   BuildContext context, {
   CommunityStoryService? service,
+}) async =>
+    (await showCommunityStoryEditor(context, service: service))?.id;
+
+Future<CommunityPost?> showCommunityStoryEditor(
+  BuildContext context, {
+  CommunityPost? original,
+  CommunityStoryService? service,
 }) async {
   if (!AppStateNotifier.instance.loggedIn) {
     await context.pushNamed(AuthentificationWidget.routeName);
     return null;
   }
   final theme = FlutterFlowTheme.of(context);
-  return showModalBottomSheet<String>(
+  return showModalBottomSheet<CommunityPost>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -30,13 +39,15 @@ Future<String?> showCommunityStoryComposer(
     ),
     builder: (_) => CommunityWritingAccess(
       child: _CommunityStoryComposer(
+          original: original,
           service: service ?? CommunityStoryService.instance),
     ),
   );
 }
 
 class _CommunityStoryComposer extends StatefulWidget {
-  const _CommunityStoryComposer({required this.service});
+  const _CommunityStoryComposer({required this.service, this.original});
+  final CommunityPost? original;
   final CommunityStoryService service;
 
   @override
@@ -44,15 +55,49 @@ class _CommunityStoryComposer extends StatefulWidget {
       _CommunityStoryComposerState();
 }
 
-class _CommunityStoryComposerState extends State<_CommunityStoryComposer> {
-  final _text = TextEditingController();
+class _CommunityStoryComposerState extends State<_CommunityStoryComposer>
+    with WidgetsBindingObserver {
+  late final _text = TextEditingController(text: widget.original?.text);
+  DateTime? _suspendedUntil;
   String? _lastAttempt;
   String _requestId = CommunityStoryService.newRequestId();
   String? _errorCode;
   bool _sending = false;
 
+  Timer? _expiry;
+
+  @override
+  void initState() {
+    super.initState();
+    final post = widget.original;
+    if (post != null) {
+      WidgetsBinding.instance.addObserver(this);
+      _expiry = Timer(post.remaining, _closeExpired);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        widget.original?.isExpired == true) {
+      _closeExpired();
+    }
+  }
+
+  void _closeExpired() {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      Navigator.pop(context);
+    } else {
+      route.navigator?.removeRoute(route);
+    }
+  }
+
   @override
   void dispose() {
+    _expiry?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _text.dispose();
     super.dispose();
   }
@@ -73,12 +118,19 @@ class _CommunityStoryComposerState extends State<_CommunityStoryComposer> {
       _sending = true;
     });
     try {
-      final post = await widget.service.publish(text, requestId: _requestId);
-      if (mounted) Navigator.pop(context, post.id);
+      final original = widget.original;
+      final post = original == null
+          ? await widget.service.publish(text, requestId: _requestId)
+          : await widget.service.edit(original, text);
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context, post);
+      }
     } catch (error) {
       if (mounted) {
         setState(() {
           _sending = false;
+          _suspendedUntil =
+              error is CommunityStoryException ? error.suspendedUntil : null;
           _errorCode =
               error is CommunityStoryException ? error.code : 'unknown';
         });
@@ -104,7 +156,10 @@ class _CommunityStoryComposerState extends State<_CommunityStoryComposer> {
             children: [
               Row(children: [
                 Expanded(
-                    child: Text(l.getText('community_add'),
+                    child: Text(
+                        widget.original == null
+                            ? l.getText('community_add')
+                            : l.editStatus,
                         style: theme.titleLarge)),
                 IconButton(
                   tooltip: l.getText('story_close'),
@@ -136,16 +191,32 @@ class _CommunityStoryComposerState extends State<_CommunityStoryComposer> {
               ),
               if (_errorCode != null)
                 Text(
-                    _errorCode == 'unavailable'
-                        ? l.communityOffline
-                        : l.communityError,
+                    _suspendedUntil != null
+                        ? l.suspended(context, _suspendedUntil!)
+                        : _errorCode == 'not-found'
+                            ? l.unavailableStory
+                            : _errorCode == 'aborted'
+                                ? l.getVariableText(
+                                    frText:
+                                        'Ce statut a changé. Rouvrez-le pour le modifier.',
+                                    enText:
+                                        'This status changed. Reopen it to edit.',
+                                    crText:
+                                        'Estati a chanje. Relouvri l pou modifye l.')
+                                : _errorCode == 'unavailable'
+                                    ? l.communityOffline
+                                    : l.communityError,
                     style: theme.bodyMedium.copyWith(color: theme.error)),
               SizedBox(height: tokens.spacing.md),
               FFButtonWidget(
                 key: const ValueKey('community-publish'),
-                text: l.getVariableText(
-                    frText: 'Publier', enText: 'Post', crText: 'Pibliye'),
-                iconData: Icons.send_rounded,
+                text: widget.original != null
+                    ? l.saveStatus
+                    : l.getVariableText(
+                        frText: 'Publier', enText: 'Post', crText: 'Pibliye'),
+                iconData: widget.original == null
+                    ? Icons.send_rounded
+                    : Icons.check_rounded,
                 onPressed: _sending ||
                         length == 0 ||
                         length > CommunityStoryService.maxPostLength

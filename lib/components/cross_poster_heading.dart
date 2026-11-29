@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '/croix/croix_publication.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 
 /// A centered inscription on the same axis as the gold X.
 class CrossPosterHeading extends StatelessWidget {
-  const CrossPosterHeading({super.key, this.date});
+  const CrossPosterHeading({super.key, this.date, this.period});
 
   final DateTime? date;
+  final CroixPeriod? period;
 
   @override
   Widget build(BuildContext context) {
@@ -16,8 +18,9 @@ class CrossPosterHeading extends StatelessWidget {
     final vip = tokens.vip;
     final spacing = tokens.spacing;
     final strings = FFLocalizations.of(context);
-    final dateText =
-        dateTimeFormat('yMMMMEEEEd', date, locale: strings.languageCode);
+    final dateText = dateTimeFormat(
+        'yMMMMEEEEd', date == null ? null : croixDateInHaiti(date!),
+        locale: strings.languageCode);
 
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
@@ -61,7 +64,9 @@ class CrossPosterHeading extends StatelessWidget {
                     child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: spacing.sm),
                       child: Text(
-                        dateText,
+                        period == null
+                            ? dateText
+                            : '$dateText · ${strings.getText(period!.labelKey)}',
                         textAlign: TextAlign.center,
                         style: vip.typography.category(compact: true).copyWith(
                               fontSize: 14,

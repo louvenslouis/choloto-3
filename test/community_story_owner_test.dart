@@ -1,0 +1,150 @@
+import 'package:choloto/auth/base_auth_user_provider.dart';
+import 'package:choloto/community/community_story_service.dart';
+import 'package:choloto/community/community_story_viewer.dart';
+import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
+import 'package:choloto/flutter_flow/internationalization.dart';
+import 'package:choloto/flutter_flow/nav/nav.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _User extends Fake implements BaseAuthUser {
+  _User(this.uid);
+  @override
+  final String? uid;
+  @override
+  bool get loggedIn => uid != null;
+  @override
+  bool get isAnonymous => false;
+}
+
+class _Stories extends Fake implements CommunityStoryService {
+  final createdAt = DateTime.now();
+  String? text = 'Bon dimanche !';
+  DateTime? suspendedUntil;
+
+  @override
+  Future<CommunityPost?> get(String id) async => text == null
+      ? null
+      : CommunityPost(
+          id: id,
+          text: text!,
+          createdAt: createdAt,
+          expiresAt: createdAt.add(const Duration(hours: 24)),
+          likeCount: 12,
+          commentCount: 5,
+          liked: false,
+          isMine: AppStateNotifier.instance.user?.uid == 'owner',
+        );
+
+  @override
+  Future<CommunityPost> edit(CommunityPost original, String edited) async {
+    if (suspendedUntil != null) {
+      throw CommunityStoryException('permission-denied',
+          suspendedUntil: suspendedUntil);
+    }
+    expect(original.text, text);
+    text = edited;
+    return (await get(original.id))!;
+  }
+
+  @override
+  Future<void> deletePost(String id) async => text = null;
+}
+
+void main() {
+  for (final (language, manage, edit, remove, cancel) in [
+    (
+      'fr',
+      'Gérer mon statut',
+      'Modifier le statut',
+      'Supprimer le statut',
+      'Annuler'
+    ),
+    ('en', 'Manage my status', 'Edit status', 'Delete status', 'Cancel'),
+    ('cr', 'Jere estati mwen', 'Modifye estati a', 'Efase estati a', 'Anile'),
+  ]) {
+    for (final small in [true, false]) {
+      testWidgets(
+          'owner edits and removes a status in $language (mobile: $small)',
+          (tester) async {
+        final session = AppStateNotifier.instance;
+        final previous = session.user;
+        final owner = _User('owner');
+        session.update(owner);
+        addTearDown(() => session.user = previous);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize =
+            small ? const Size(320, 568) : const Size(1280, 800);
+        tester.platformDispatcher.platformBrightnessTestValue =
+            small ? Brightness.light : Brightness.dark;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final stories = _Stories();
+        await tester.pumpWidget(MaterialApp(
+          locale: Locale(language),
+          supportedLocales: const [Locale('fr'), Locale('en'), Locale('cr')],
+          localizationsDelegates: const [
+            FFLocalizationsDelegate(),
+            ...GlobalMaterialLocalizations.delegates,
+            FallbackMaterialLocalizationDelegate(),
+            FallbackCupertinoLocalizationDelegate(),
+          ],
+          theme: DarkModeTheme().materialTheme,
+          home: CommunityStoryViewer(
+              initialStoryId: 'story',
+              service: stories,
+              shareUri: (id) => Uri(path: id),
+              onClose: () {}),
+        ));
+        await tester.pumpAndSettle();
+        Future<void> select(String label) async {
+          await tester.tap(find.byTooltip(manage));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(label));
+          await tester.pumpAndSettle();
+        }
+
+        await select(edit);
+        final input = find.byKey(const ValueKey('community-post-input'));
+        expect(tester.widget<TextField>(input).controller!.text, stories.text);
+        await tester.enterText(input, 'Bon dimanche à tous !');
+        await tester.pump();
+        if (language == 'fr') {
+          stories.suspendedUntil =
+              stories.createdAt.add(const Duration(days: 3));
+          await tester.tap(find.byKey(const ValueKey('community-publish')));
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Écriture suspendue jusqu’au'),
+              findsOneWidget);
+          expect(stories.text, 'Bon dimanche !');
+          stories.suspendedUntil = null;
+        }
+        await tester.tap(find.byKey(const ValueKey('community-publish')));
+        await tester.pumpAndSettle();
+        expect(find.text('Bon dimanche à tous !'), findsOneWidget);
+        expect(find.text('12'), findsOneWidget);
+        await select(remove);
+        await tester.tap(find.text(cancel));
+        await tester.pumpAndSettle();
+        expect(stories.text, isNotNull);
+        for (final other in [_User(null), _User('other')]) {
+          session.update(other);
+          await tester.pumpAndSettle();
+          expect(find.byTooltip(manage), findsNothing);
+          expect(find.text(stories.text!), findsOneWidget);
+        }
+        session.update(owner);
+        await tester.pumpAndSettle();
+        await select(remove);
+        await tester.tap(find.text(remove));
+        await tester.pumpAndSettle();
+        expect(stories.text, isNull);
+        expect(find.text('Bon dimanche à tous !'), findsNothing);
+        expect(find.byTooltip(manage), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+}

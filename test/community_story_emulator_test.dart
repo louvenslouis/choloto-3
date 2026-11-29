@@ -76,6 +76,18 @@ void main() {
       await visitor.report(status.id);
       await visitor.report(status.id);
       expect(await guest().get('f' * 64), isNull);
+      expect(status.isMine, isTrue);
+      expect((await visitor.get(status.id))!.isMine, isFalse);
+      await expectLater(visitor.edit(status, 'Unauthorized'), denied);
+      await expectLater(visitor.deletePost(status.id), denied);
+      final edited = await member.edit(status, 'Nouvo tèks');
+      expect(edited.expiresAt, status.expiresAt);
+      expect(edited.commentCount, 1);
+      expect((await visitor.get(status.id))!.text, edited.text);
+      await member.deletePost(status.id);
+      expect(await visitor.get(status.id), isNull);
+      expect((await member.list()).items.map((post) => post.id),
+          isNot(contains(status.id)));
     },
     skip: !const bool.fromEnvironment('COMMUNITY_EMULATOR'),
   );

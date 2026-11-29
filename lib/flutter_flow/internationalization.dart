@@ -396,6 +396,16 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'cr': 'Kwa Lachans',
       'en': 'Lucky Cross',
     },
+    'croix_history_empty': {
+      'fr': 'Aucune croix antérieure.',
+      'cr': 'Pa gen kwa anvan sa.',
+      'en': 'No earlier crosses.',
+    },
+    'croix_history_more': {
+      'fr': 'Voir plus',
+      'cr': 'Gade plis',
+      'en': 'Show more',
+    },
     'croix_empty': {
       'fr': 'Aucune croix publiée.',
       'cr': 'Poko gen kwa ki pibliye.',

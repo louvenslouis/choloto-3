@@ -7,9 +7,11 @@ import 'package:share_plus/share_plus.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
+import '/flutter_flow/nav/nav.dart';
 import 'community_story_service.dart';
 import '/stories/story_viewer_shell.dart';
 import 'community_story_comments.dart';
+import 'community_story_composer.dart';
 import 'community_story_messages.dart';
 
 class CommunityStoryViewer extends StatefulWidget {
@@ -43,12 +45,20 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
   bool _loading = false;
   bool _busy = false;
   Timer? _expiry;
+  String? _memberUid;
+  String? get _currentMemberUid {
+    final session = AppStateNotifier.instance;
+    return session.loggedIn ? session.user?.uid : null;
+  }
+
   CommunityPost? get _post => _posts.isEmpty ? null : _posts[_index];
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _memberUid = _currentMemberUid;
+    AppStateNotifier.instance.addListener(_sessionChanged);
     _load();
   }
 
@@ -57,24 +67,55 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialStoryId != widget.initialStoryId ||
         oldWidget.service != widget.service) {
-      _generation++;
-      _index = 0;
-      _expiry?.cancel();
-      _loading = false;
-      _cursor = null;
-      _posts.clear();
-      _load();
+      _reload();
+    }
+  }
+
+  void _sessionChanged() {
+    if (_memberUid == _currentMemberUid) return;
+    _memberUid = _currentMemberUid;
+    _reload();
+  }
+
+  void _reload() {
+    _generation++;
+    _index = 0;
+    _expiry?.cancel();
+    _loading = false;
+    _cursor = null;
+    _posts.clear();
+    _reported.clear();
+    _load();
+  }
+
+  Future<void> _refreshCurrent() async {
+    final post = _post;
+    if (post == null) return;
+    try {
+      final latest = await _service.get(post.id);
+      if (!mounted || !identical(post, _post)) return;
+      if (latest == null) {
+        _pruneExpired(unavailable: post.id);
+      } else {
+        _update(latest);
+      }
+    } on CommunityStoryException {
+      // Keep the already loaded status available until its local expiry.
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _pruneExpired();
+    if (state == AppLifecycleState.resumed) {
+      _pruneExpired();
+      _refreshCurrent();
+    }
   }
 
   @override
   void dispose() {
     _expiry?.cancel();
+    AppStateNotifier.instance.removeListener(_sessionChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -191,6 +232,48 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _manage(CommunityPost post, String action) async {
+    if (action == 'edit') {
+      final updated = await showCommunityStoryEditor(context,
+          service: _service, original: post);
+      if (updated != null) {
+        _update(updated);
+      } else if (mounted) {
+        await _refreshCurrent();
+      }
+      return;
+    }
+    final l = FFLocalizations.of(context);
+    final theme = FlutterFlowTheme.of(context);
+    final remove = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+              backgroundColor: theme.secondaryBackground,
+              titleTextStyle: theme.titleLarge,
+              title: Text(l.getVariableText(
+                  frText: 'Supprimer ce statut ?',
+                  enText: 'Delete this status?',
+                  crText: 'Efase estati sa a?')),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialog, false),
+                    child: Text(
+                        l.getVariableText(
+                            frText: 'Annuler',
+                            enText: 'Cancel',
+                            crText: 'Anile'),
+                        style: theme.labelLarge)),
+                TextButton(
+                    onPressed: () => Navigator.pop(dialog, true),
+                    child: Text(l.deleteStatus,
+                        style: theme.labelLarge.copyWith(color: theme.error))),
+              ],
+            ));
+    if (!mounted || remove != true) return;
+    await _service.deletePost(post.id);
+    _pruneExpired(unavailable: post.id);
   }
 
   Future<void> _report(CommunityPost post, String label) async {
@@ -365,7 +448,8 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
 
   Widget _buildActions(CommunityPost post) {
     final l = FFLocalizations.of(context);
-    final tokens = FlutterFlowTheme.of(context).designToken;
+    final theme = FlutterFlowTheme.of(context);
+    final tokens = theme.designToken;
     final report = l.getVariableText(
         frText: 'Signaler', crText: 'Siyale', enText: 'Report');
     final reported = _reported.contains(post.id);
@@ -417,18 +501,51 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
                         ? null
                         : () => _act(post, () => _share(post, anchor)),
                     icon: const Icon(Icons.share_outlined))),
-            IconButton(
-                tooltip: reported
-                    ? l.getVariableText(
-                        frText: 'Signalé',
-                        crText: 'Siyale deja',
-                        enText: 'Reported')
-                    : report,
-                onPressed:
-                    _busy || reported ? null : () => _report(post, report),
-                icon: Icon(reported
-                    ? Icons.flag_rounded
-                    : Icons.outlined_flag_rounded)),
+            if (post.isMine)
+              PopupMenuButton<String>(
+                color: theme.secondaryBackground,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(tokens.radius.md)),
+                tooltip: l.getVariableText(
+                    frText: 'Gérer mon statut',
+                    enText: 'Manage my status',
+                    crText: 'Jere estati mwen'),
+                enabled: !_busy,
+                onSelected: (action) => action == 'report'
+                    ? _report(post, report)
+                    : _act(post, () => _manage(post, action)),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                      value: 'edit',
+                      child: Text(l.editStatus, style: theme.bodyMedium)),
+                  PopupMenuItem(
+                      value: 'delete',
+                      child: Text(l.deleteStatus,
+                          style:
+                              theme.bodyMedium.copyWith(color: theme.error))),
+                  PopupMenuItem(
+                      value: 'report',
+                      enabled: !reported,
+                      child: Text(report,
+                          style: theme.bodyMedium.copyWith(
+                              color: reported
+                                  ? theme.secondaryText
+                                  : theme.primaryText))),
+                ],
+              )
+            else
+              IconButton(
+                  tooltip: reported
+                      ? l.getVariableText(
+                          frText: 'Signalé',
+                          crText: 'Siyale deja',
+                          enText: 'Reported')
+                      : report,
+                  onPressed:
+                      _busy || reported ? null : () => _report(post, report),
+                  icon: Icon(reported
+                      ? Icons.flag_rounded
+                      : Icons.outlined_flag_rounded)),
           ],
         ),
       ),

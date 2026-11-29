@@ -7,6 +7,9 @@ import 'package:choloto/backend/schema/croix_record.dart';
 import 'package:choloto/components/cross_poster_heading.dart';
 import 'package:choloto/components/cross_widget.dart';
 import 'package:choloto/croix/croix_widget.dart';
+import 'package:choloto/croix/croix_history_service.dart';
+import 'package:choloto/croix/croix_publication.dart';
+import 'package:choloto/croix/croix_history_widget.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -119,7 +122,8 @@ Widget _screen(Stream<List<CroixRecord>> records,
         {String language = 'fr',
         double scale = 1,
         GlobalKey? captureKey,
-        AssetBundle? assets}) =>
+        AssetBundle? assets,
+        Widget? home}) =>
     MaterialApp(
       debugShowCheckedModeBanner: false,
       supportedLocales: const [Locale('fr'), Locale('en'), Locale('cr')],
@@ -133,7 +137,7 @@ Widget _screen(Stream<List<CroixRecord>> records,
       ),
       home: DefaultAssetBundle(
         bundle: assets ?? rootBundle,
-        child: CroixWidget(records: records),
+        child: home ?? CroixWidget(records: records),
       ),
     );
 
@@ -309,7 +313,7 @@ void main() {
         .load();
   });
 
-  final published = _record(_numbers, date: DateTime(2026, 11, 25));
+  final published = _record(_numbers, date: DateTime.utc(2026, 11, 25, 14));
   testWidgets(
       'The wave reaches adjacent values before the corners, settles and replays',
       (tester) async {
@@ -455,6 +459,176 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('previous')), findsOneWidget);
   });
+  testWidgets(
+      'History opens from the public cross and only reads for the active member',
+      (tester) async {
+    final member = StreamController<String?>.broadcast();
+    addTearDown(member.close);
+    var calls = 0;
+    final pending = Completer<CroixHistoryPage>();
+    final router = GoRouter(initialLocation: '/croix', routes: [
+      GoRoute(
+          path: '/croix',
+          name: CroixWidget.routeName,
+          builder: (_, __) => CroixWidget(records: Stream.value([published]))),
+      GoRoute(
+          path: CroixHistoryWidget.routePath,
+          name: CroixHistoryWidget.routeName,
+          builder: (_, __) => CroixHistoryWidget(
+                watchMember: () => member.stream,
+                loadPage: (uid, cursor) {
+                  calls++;
+                  expect(uid, 'vip');
+                  return pending.future;
+                },
+              )),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(
+      routerConfig: router,
+      locale: const Locale('fr'),
+      supportedLocales: const [Locale('fr')],
+      localizationsDelegates: _localizations,
+      theme: DarkModeTheme().materialTheme,
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Historique VIP'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    member.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Accès VIP requis'), findsOneWidget);
+    expect(calls, 0);
+    member.add('vip');
+    await tester.pump();
+    await tester.pump();
+    expect(calls, 1);
+    member.add(null);
+    await tester.pumpAndSettle();
+    pending.complete((
+      entries: [
+        (
+          id: 'old',
+          date: DateTime(2026),
+          period: CroixPeriod.midday,
+          numbers: ['99']
+        )
+      ],
+      cursor: null
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('99'), findsNothing);
+    expect(find.text('Accès VIP requis'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('07'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Historical pages retry from the cursor and clear when the account changes',
+      (tester) async {
+    var calls = 0;
+    final cursor = MemorySnapshot<Map<String, dynamic>>('older', {});
+    await tester.pumpWidget(_screen(const Stream.empty(),
+        home: CroixHistoryWidget(
+          watchMember: () => Stream.value('vip'),
+          loadPage: (uid, after) async {
+            calls++;
+            if (calls == 1) {
+              expect(after, isNull);
+              return (
+                entries: [
+                  (
+                    id: 'older',
+                    date: DateTime(2026),
+                    period: CroixPeriod.midday,
+                    numbers: ['09']
+                  )
+                ],
+                cursor: cursor
+              );
+            }
+            expect(after, cursor);
+            if (calls == 2) throw StateError('offline');
+            throw const CroixHistoryAccessDenied();
+          },
+        )));
+    await tester.pumpAndSettle();
+    expect(find.text('09'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Voir plus'), 150);
+    await tester.tap(find.text('Voir plus'));
+    await tester.pumpAndSettle();
+    expect(find.text('Historique indisponible'), findsOneWidget);
+    await tester.ensureVisible(find.text('Réessayer'));
+    await tester.tap(find.text('Réessayer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Accès VIP requis'), findsOneWidget);
+    expect(find.byType(CrossWidget), findsNothing);
+    expect(calls, 3);
+  });
+
+  for (final language in FFLocalizations.languages()) {
+    for (final system in Brightness.values) {
+      for (final size in [const Size(320, 568), const Size(1280, 800)]) {
+        testWidgets(
+            'Archive in $language on ${size.width} with ${system.name} appearance',
+            (tester) async {
+          _viewport(tester, size, system);
+          final key = GlobalKey();
+          await tester.pumpWidget(_screen(
+            const Stream.empty(),
+            language: language,
+            captureKey: key,
+            scale: size.width == 320 ? 1.4 : 1,
+            home: CroixHistoryWidget(
+              watchMember: () => Stream.value('vip'),
+              loadPage: (_, __) async => (
+                entries: [
+                  (
+                    id: 'previous',
+                    date: DateTime.utc(2026, 11, 24, 22),
+                    period: CroixPeriod.evening,
+                    numbers: _numbers
+                  ),
+                  (
+                    id: 'first',
+                    date: DateTime.utc(2026, 11, 24, 14),
+                    period: CroixPeriod.midday,
+                    numbers: _numbers
+                  ),
+                ],
+                cursor: null
+              ),
+            ),
+          ));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final board = find.byType(CrossWidget).first;
+          final strings = FFLocalizations.of(tester.element(board));
+          _expectCompleteText(tester, find.text(strings.getText('viphstttl')));
+          _expectCompleteText(
+              tester,
+              find.descendant(
+                  of: board,
+                  matching: find
+                      .textContaining(strings.getText('home_draw_evening'))));
+          expect(Theme.of(tester.element(board)).brightness, Brightness.dark);
+          expect(tester.getRect(board).right, lessThanOrEqualTo(size.width));
+          if (_output.isNotEmpty &&
+              language == 'fr' &&
+              system == Brightness.dark) {
+            await tester.runAsync(() => Future.wait(find
+                .byType(Image)
+                .evaluate()
+                .map((element) =>
+                    precacheImage((element.widget as Image).image, element))));
+            await tester.pumpAndSettle();
+            await _export(tester, key, 'history-${size.width.toInt()}');
+          }
+        });
+      }
+    }
+  }
   for (final language in FFLocalizations.languages()) {
     for (final system in Brightness.values) {
       for (final size in [
@@ -481,9 +655,9 @@ void main() {
           final titleLabel =
               find.descendant(of: board, matching: find.text(title));
           final date = {
-            'fr': 'mercredi 25 novembre 2026',
-            'en': 'Wednesday, November 25, 2026',
-            'cr': 'mèkredi 25 novanm 2026',
+            'fr': 'mercredi 25 novembre 2026 · Midi',
+            'en': 'Wednesday, November 25, 2026 · Midday',
+            'cr': 'mèkredi 25 novanm 2026 · Midi',
           }[language]!;
           final dateLabel =
               find.descendant(of: board, matching: find.text(date));

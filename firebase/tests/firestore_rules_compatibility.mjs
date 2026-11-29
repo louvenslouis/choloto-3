@@ -836,6 +836,40 @@ assert.equal(ownerAfterRegistrationFields.preferred_language.stringValue, 'cr');
 assert.equal(ownerAfterRegistrationFields.onboarding_pending.booleanValue, false);
 assert.ok(ownerAfterRegistrationFields.onboarding_completed_at.timestampValue);
 
+// After checking its own profile, the VIP client pages directly through croix.
+assert.ok(Date.parse(ownerAfterRegistrationFields.end_sub.timestampValue) > Date.now());
+const archiveDate = timestampValue('2001-01-01T00:00:00Z');
+for (const id of ['archive-a', 'archive-b']) {
+  expectStatus(await firestoreRequest(`croix/${id}`, {
+    method: 'PATCH', token: admin.token,
+    fields: {date: archiveDate, created_by: stringValue(admin.uid), numeros: stringArray(['07'])},
+  }), 200, 'publish older cross');
+}
+async function readCrossPage(after) {
+  const date = {fieldPath: 'date'};
+  const response = await fetch(`${documentsUrl}:runQuery`, {
+    method: 'POST',
+    headers: {'content-type': 'application/json', authorization: `Bearer ${owner.token}`},
+    body: JSON.stringify({structuredQuery: {
+      from: [{collectionId: 'croix'}],
+      where: {compositeFilter: {op: 'AND', filters: [
+        {fieldFilter: {field: date, op: 'GREATER_THAN_OR_EQUAL', value: timestampValue('0001-01-01T00:00:00Z')}},
+        {fieldFilter: {field: date, op: 'LESS_THAN_OR_EQUAL', value: timestampValue('9999-12-31T23:59:59.999999999Z')}},
+      ]}},
+      orderBy: [date, {fieldPath: '__name__'}].map(field => ({field, direction: 'DESCENDING'})),
+      ...(after && {startAt: {values: [after.fields.date, {referenceValue: after.name}], before: false}}),
+      limit: 2,
+    }}),
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  return body.flatMap(row => row.document ? [row.document] : []);
+}
+const firstCrossPage = await readCrossPage();
+assert.deepEqual(firstCrossPage.map(doc => doc.name.split('/').pop()), ['dashboard-publication', 'archive-b']);
+const nextCrossPage = await readCrossPage(firstCrossPage[1]);
+assert.deepEqual(nextCrossPage.map(doc => doc.name.split('/').pop()), ['archive-a']);
+
 // The new optional engagement aggregate is written as a partial, idempotent
 // profile update. It must preserve all released-client fields and remain
 // private to the path owner.
@@ -2205,7 +2239,7 @@ console.log('Voice-note compatibility checks passed.');
 // Stories go through a callable, including public reads. Direct access could
 // expose expired posts, report records, or allow a forged like count.
 const communityPath = 'communityStories/private-test';
-for (const path of [communityPath, ...['comments', 'reports', 'reactions'].map(
+for (const path of [communityPath, 'communityStoryStats/private-test', 'communitySuspensions/private-test', ...['comments', 'reports', 'reactions'].map(
   collection => `${communityPath}/${collection}/private-test`,
 )]) {
   for (const token of [undefined, owner.token, other.token]) {

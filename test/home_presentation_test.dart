@@ -310,6 +310,12 @@ void main() {
           final support = find.byKey(const ValueKey('home-support-button'));
           expect(support.hitTestable(), findsOneWidget);
           final supportRect = tester.getRect(support);
+          final chance = find.byKey(const ValueKey('home-feature-card-chance'));
+          final chanceLabels =
+              find.descendant(of: chance, matching: find.byType(Text));
+          expect(
+              tester.widgetList<Text>(chanceLabels).map((label) => label.data),
+              [FFLocalizations.of(tester.element(chance)).getText('afym167o')]);
           if (width == 320) {
             final chanceTitle =
                 find.byKey(const ValueKey('home-feature-title-chance'));

@@ -60,3 +60,8 @@ const {createCommunityStories} = require("./community_stories");
 exports.communityStories = functions.region("northamerica-northeast1")
   .runWith({memory: "256MB", timeoutSeconds: 30, maxInstances: 10})
   .https.onCall(createCommunityStories({firestore: admin.firestore()}));
+
+const {createCommunityModeration} = require("./community_moderation");
+exports.communityModeration = functions.region("northamerica-northeast1")
+  .runWith({memory: "256MB", timeoutSeconds: 540, maxInstances: 3})
+  .https.onCall(createCommunityModeration({firestore: admin.firestore()}));

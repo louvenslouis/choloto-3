@@ -17,6 +17,7 @@ class CommunityPost {
     required this.likeCount,
     required this.commentCount,
     required this.liked,
+    this.isMine = false,
     DateTime Function() now = DateTime.now,
   }) : _now = now;
 
@@ -27,6 +28,7 @@ class CommunityPost {
   final int likeCount;
   final int commentCount;
   final bool liked;
+  final bool isMine;
   final DateTime Function() _now;
 
   Duration get remaining {
@@ -64,7 +66,8 @@ class CommunityCommentResult {
 }
 
 class CommunityStoryException implements Exception {
-  const CommunityStoryException(this.code);
+  const CommunityStoryException(this.code, {this.suspendedUntil});
+  final DateTime? suspendedUntil;
   final String code;
 }
 
@@ -172,6 +175,19 @@ class CommunityStoryService {
     return _post(data['post'], _serverClock(data));
   }
 
+  Future<CommunityPost> edit(CommunityPost original, String text) async {
+    final data = await _call('edit', {
+      'id': original.id,
+      'previousText': original.text,
+      'text': _validatedText(text, maxPostLength)
+    });
+    return _post(data['post'], _serverClock(data));
+  }
+
+  Future<void> deletePost(String id) async {
+    await _call('delete', {'id': id});
+  }
+
   Future<CommunityPost> setLiked(String id, bool liked) async {
     final data = await _call('like', {'id': id, 'liked': liked});
     return _post(data['post'], _serverClock(data));
@@ -226,6 +242,7 @@ class CommunityStoryService {
         likeCount: item['likeCount'] as int,
         commentCount: item['commentCount'] as int,
         liked: item['liked'] as bool,
+        isMine: item['isMine'] == true,
         now: now,
       );
 
@@ -271,7 +288,8 @@ class CommunityStoryService {
   Future<Map<String, dynamic>> _request(
       String action, Map<String, dynamic> fields) async {
     final token = await _memberToken();
-    if (token == null && (action == 'publish' || action == 'comment')) {
+    if (token == null &&
+        const {'publish', 'comment', 'edit', 'delete'}.contains(action)) {
       throw const CommunityStoryException('unauthenticated');
     }
     final data = {
@@ -305,8 +323,11 @@ class CommunityStoryService {
     }
     final error = decoded['error'];
     if (error is Map && error['status'] is String) {
+      final details = error['details'];
+      final until = details is Map ? details['suspendedUntil'] : null;
       throw CommunityStoryException(
-          (error['status'] as String).toLowerCase().replaceAll('_', '-'));
+          (error['status'] as String).toLowerCase().replaceAll('_', '-'),
+          suspendedUntil: until is int ? _date(until) : null);
     }
     final result = decoded['result'];
     if (response.statusCode != 200 || result is! Map<String, dynamic>) {

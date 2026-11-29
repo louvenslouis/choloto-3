@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
+import '/croix/croix_publication.dart';
 import 'cross_poster_heading.dart';
 import 'cross_poster_surface.dart';
 
@@ -14,13 +15,14 @@ export 'cross_model.dart';
 part 'cross_wave.dart';
 
 class CrossWidget extends StatefulWidget {
-  const CrossWidget({super.key, this.numbers, this.date});
+  const CrossWidget({super.key, this.numbers, this.date, this.period});
 
   static const artworkAsset = 'assets/images/home/lucky_cross_3d_x.png';
   static const textureAsset = CrossPosterSurface.textureAsset;
 
   final List<String>? numbers;
   final DateTime? date;
+  final CroixPeriod? period;
 
   @override
   State<CrossWidget> createState() => CrossWidgetState();
@@ -163,7 +165,7 @@ class CrossWidgetState extends State<CrossWidget>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              CrossPosterHeading(date: widget.date),
+              CrossPosterHeading(date: widget.date, period: widget.period),
               Padding(
                 padding: EdgeInsets.fromLTRB(
                     spacing.sm, spacing.sm, spacing.sm, spacing.md),

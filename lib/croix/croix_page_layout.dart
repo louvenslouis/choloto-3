@@ -10,11 +10,16 @@ import '/flutter_flow/flutter_flow_util.dart';
 
 class CroixPageLayout extends StatelessWidget {
   const CroixPageLayout(
-      {super.key, required this.child, this.action, this.onBack});
+      {super.key,
+      required this.child,
+      this.action,
+      this.onBack,
+      this.onHistory});
 
   final Widget child;
   final Widget? action;
   final VoidCallback? onBack;
+  final VoidCallback? onHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -41,28 +46,44 @@ class CroixPageLayout extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Tooltip(
-                            message:
-                                FFLocalizations.of(context).getVariableText(
-                              frText: 'Retour',
-                              enText: 'Back',
-                              crText: 'Retounen',
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Tooltip(
+                              message:
+                                  FFLocalizations.of(context).getVariableText(
+                                frText: 'Retour',
+                                enText: 'Back',
+                                crText: 'Retounen',
+                              ),
+                              child: FlutterFlowIconButton(
+                                icon: Icon(Icons.arrow_back_rounded,
+                                    size: 22, color: tokens.home.amethystGlow),
+                                buttonSize: 48,
+                                fillColor: tokens.vip.illustrationInk,
+                                borderColor: tokens.vip.illustrationBorder,
+                                borderWidth: 1,
+                                borderRadius: tokens.radius.full,
+                                focusBorderSide: BorderSide(
+                                    color: tokens.home.amethystGlow, width: 2),
+                                onPressed: onBack ?? context.safePop,
+                              ),
                             ),
-                            child: FlutterFlowIconButton(
-                              icon: Icon(Icons.arrow_back_rounded,
-                                  size: 22, color: tokens.home.amethystGlow),
-                              buttonSize: 48,
-                              fillColor: tokens.vip.illustrationInk,
-                              borderColor: tokens.vip.illustrationBorder,
-                              borderWidth: 1,
-                              borderRadius: tokens.radius.full,
-                              focusBorderSide: BorderSide(
-                                  color: tokens.home.amethystGlow, width: 2),
-                              onPressed: onBack ?? context.safePop,
-                            ),
-                          ),
+                            if (onHistory != null)
+                              Flexible(
+                                  child: TextButton.icon(
+                                onPressed: onHistory,
+                                icon: const Icon(Icons.history_rounded),
+                                label: Text(FFLocalizations.of(context)
+                                    .getText('viphstttl')),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: tokens.home.amethystGlow,
+                                  textStyle: theme.labelLarge,
+                                  minimumSize:
+                                      const Size(0, kMinInteractiveDimension),
+                                ),
+                              )),
+                          ],
                         ),
                         SizedBox(height: tokens.spacing.md),
                         child,

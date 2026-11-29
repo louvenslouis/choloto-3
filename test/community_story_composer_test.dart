@@ -40,6 +40,45 @@ class _RetryPublication extends Fake implements CommunityStoryService {
 }
 
 void main() {
+  testWidgets('the open editor discards the status at its original expiry',
+      (tester) async {
+    final previous = AppStateNotifier.instance.user;
+    AppStateNotifier.instance.user = _Member();
+    addTearDown(() => AppStateNotifier.instance.user = previous);
+    final clock = tester.binding.clock;
+    final expiresAt = clock.now().add(const Duration(seconds: 5));
+    final original = CommunityPost(
+        id: 'p',
+        text: 'Statut éphémère',
+        createdAt: expiresAt.subtract(const Duration(hours: 24)),
+        expiresAt: expiresAt,
+        likeCount: 0,
+        commentCount: 0,
+        liked: false,
+        isMine: true,
+        now: clock.now);
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('en'),
+      supportedLocales: const [Locale('en')],
+      localizationsDelegates: const [FFLocalizationsDelegate()],
+      home: Builder(
+          builder: (context) => Scaffold(
+                  body: TextButton(
+                onPressed: () => showCommunityStoryEditor(context,
+                    original: original, service: _RetryPublication()),
+                child: const Text('Open'),
+              ))),
+    ));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text(original.text), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text(original.text), findsNothing);
+    expect(find.byKey(const ValueKey('community-post-input')), findsNothing);
+    expect(find.text('Open'), findsOneWidget);
+  });
+
   for (final language in ['fr', 'en', 'cr']) {
     for (final size in [const Size(320, 568), const Size(1280, 800)]) {
       testWidgets('posting and retrying at ${size.width} in $language',

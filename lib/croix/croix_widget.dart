@@ -9,6 +9,8 @@ import '/components/poster_share.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import 'croix_page_layout.dart';
+import 'croix_history_widget.dart';
+import 'croix_publication.dart';
 export 'croix_model.dart';
 
 class CroixWidget extends StatefulWidget {
@@ -36,13 +38,7 @@ class _CroixWidgetState extends State<CroixWidget> {
   Object? _currentVisualSignature;
 
   Stream<List<CroixRecord>> _watchRecords() =>
-      widget.records ??
-      CroixRecord.collection
-          .orderBy('date', descending: true)
-          .limit(1)
-          .snapshots()
-          .map((snapshot) =>
-              snapshot.docs.map(CroixRecord.fromSnapshot).toList());
+      widget.records ?? watchLatestCroix();
 
   @override
   void initState() {
@@ -253,10 +249,12 @@ class _CroixWidgetState extends State<CroixWidget> {
                     )
                   : null);
         } else {
+          final period = latestCroixPeriod(snapshot.data!);
           content = LayoutBuilder(builder: (context, constraints) {
             _prepareWhenNeeded((
               record.reference.path,
               record.date,
+              period,
               jsonEncode(record.numeros.take(9).toList()),
               strings.languageCode,
               constraints.maxWidth,
@@ -267,11 +265,15 @@ class _CroixWidgetState extends State<CroixWidget> {
             return RepaintBoundary(
               key: _crossCaptureKey,
               child: CrossWidget(
-                  key: _crossKey, numbers: record.numeros, date: record.date),
+                  key: _crossKey,
+                  numbers: record.numeros,
+                  date: record.date,
+                  period: period),
             );
           });
         }
         return CroixPageLayout(
+          onHistory: () => context.pushNamed(CroixHistoryWidget.routeName),
           onBack: () {
             logFirebaseEvent('CROIX_PAGE_arrow_back_rounded_ICN_ON_TAP');
             logFirebaseEvent('IconButton_navigate_back');

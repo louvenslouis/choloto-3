@@ -1,6 +1,7 @@
 import '/ads/croix_ad_stub.dart'
     if (dart.library.js_interop) '/ads/croix_ad_web.dart';
 import '/payments/payment_requests_widget.dart';
+import '/croix/croix_history_widget.dart';
 import '/community/community_story_link.dart';
 import '/community/community_story_viewer.dart';
 import 'dart:async';
@@ -159,6 +160,11 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           name: CroixWidget.routeName,
           path: CroixWidget.routePath,
           builder: (context, params) => gateCroix(const CroixWidget()),
+        ),
+        FFRoute(
+          name: CroixHistoryWidget.routeName,
+          path: CroixHistoryWidget.routePath,
+          builder: (context, params) => const CroixHistoryWidget(),
         ),
         FFRoute(
           name: communityStoryRouteName,

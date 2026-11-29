@@ -1,10 +1,8 @@
 const {createHash} = require("node:crypto");
-const {FieldPath} = require("firebase-admin/firestore");
+const {orderedPage, pageCursor, pageSize, idPattern} = require("./community_paging");
 const {HttpsError} = require("firebase-functions/v1/https");
 
-const lifetime = 24 * 60 * 60 * 1000;
-const pageSize = 30;
-const idPattern = /^[a-f0-9]{64}$/;
+const {lifetime, removedStory, statisticsRef} = require("./community_retention");
 const requestIdPattern = /^[a-zA-Z0-9_-]{16,80}$/;
 
 function invalid() {
@@ -18,48 +16,33 @@ function validateText(text, limit) {
   return value;
 }
 
-// No profile data or author identifier goes into a post, comment, or public ID.
+// Only a private account digest is stored. Public responses whitelist their fields.
 // A digest scoped to the authenticated caller makes a retried request idempotent.
 function privateKey(...parts) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
 function checkActive(data, now) {
-  if (!data || data.expiresAt <= now) {
+  if (!data || data.removedAt || data.expiresAt <= now) {
     throw new HttpsError("not-found", "Community story unavailable.");
   }
 }
 
-function publicPost(id, data, liked) {
+function publicPost(id, data, liked, memberKey) {
   const {text, createdAt, expiresAt, likeCount, commentCount} = data;
-  return {id, text, createdAt, expiresAt, likeCount, commentCount, liked};
+  return {id, text, createdAt, expiresAt, likeCount, commentCount, liked, ...(memberKey && data.ownerKey === memberKey ? {isMine: true} : {})};
 }
 
 function publicComment(id, data) {
   return {id, text: data.text, createdAt: data.createdAt};
 }
 
-function orderedPage(query, cursor) {
-  query = query.orderBy("createdAt", "desc").orderBy(FieldPath.documentId(), "desc");
-  if (cursor != null) {
-    if (typeof cursor !== "string" || cursor.length > 96) invalid();
-    const parts = cursor.split(".");
-    if (parts.length !== 2 || !/^\d{1,15}$/.test(parts[0]) || !idPattern.test(parts[1])) invalid();
-    query = query.startAfter(Number(parts[0]), parts[1]);
-  }
-  return query.limit(pageSize + 1);
-}
-
-function pageCursor(docs) {
-  if (docs.length <= pageSize) return null;
-  const last = docs[pageSize - 1];
-  return `${last.get("createdAt")}.${last.id}`;
-}
-
 const fields = new Map([
   ["list", ["cursor"]],
   ["get", ["id"]],
   ["publish", ["text", "requestId"]],
+  ["edit", ["id", "text", "previousText"]],
+  ["delete", ["id"]],
   ["like", ["id", "liked"]],
   ["comments", ["id", "cursor"]],
   ["comment", ["id", "text", "requestId"]],
@@ -84,7 +67,7 @@ function createCommunityStories({firestore, clock = Date.now}) {
     const guestKey = data.guestKey;
     if (guestKey !== undefined && (typeof guestKey !== "string" || !/^[a-zA-Z0-9_-]{43}$/.test(guestKey) ||
         Buffer.from(guestKey, "base64url").toString("base64url") !== guestKey)) invalid();
-    if (action === "publish" || action === "comment") {
+    if (["publish", "comment", "edit", "delete"].includes(action)) {
       const provider = context.auth?.token?.firebase?.sign_in_provider;
       if (!uid || !provider || provider === "anonymous") {
         throw new HttpsError("unauthenticated", "Sign in to publish or comment.");
@@ -103,25 +86,49 @@ function createCommunityStories({firestore, clock = Date.now}) {
       const likes = memberKey && visible.length ?
         await firestore.getAll(...visible.map((doc) => likeRef(doc.ref))) : [];
       const serverTime = clock();
-      const items = visible.map((doc, index) => publicPost(doc.id, doc.data(), likes[index]?.exists === true))
+      const items = visible.map((doc, index) => publicPost(doc.id, doc.data(), likes[index]?.exists === true, memberKey))
         .filter((post) => post.expiresAt > serverTime);
       return {posts: items, nextCursor: pageCursor(docs), serverTime};
     }
 
     const id = action === "publish" ? privateKey("post", memberKey, data.requestId) : data.id;
     const ref = posts.doc(id);
-    const text = allowed.includes("text") ? validateText(data.text, action === "publish" ? 500 : 300) : null;
+    const text = allowed.includes("text") ? validateText(data.text, action === "comment" ? 300 : 500) : null;
     if (action === "like" && typeof data.liked !== "boolean") invalid();
 
     return firestore.runTransaction(async (tx) => {
       const snapshot = await tx.get(ref);
       let post = snapshot.data();
 
+      if (["publish", "comment", "edit"].includes(action)) {
+        const suspension = await tx.get(firestore.collection("communitySuspensions").doc(memberKey));
+        const until = suspension.get("until");
+        if (until > clock()) {
+          throw new HttpsError("permission-denied", "Community writing suspended.", {suspendedUntil: until});
+        }
+      }
+      if (action === "delete" || action === "edit") {
+        if (!post) throw new HttpsError("not-found", "Community story unavailable.");
+        if (post.ownerKey !== memberKey) throw new HttpsError("permission-denied", "Owner required.");
+        if (action === "delete") {
+          // Keep the id reserved: retrying the original publish cannot revive it.
+          if (!post.removedAt) tx.set(ref, removedStory(post, clock()));
+          return {deleted: true};
+        }
+        checkActive(post, clock());
+        if (post.text !== data.previousText && post.text !== text) {
+          throw new HttpsError("aborted", "The status has already changed.");
+        }
+      }
+
       if (action === "publish" && !snapshot.exists) {
+        if ((await tx.get(statisticsRef(ref))).exists) {
+          throw new HttpsError("not-found", "Community story unavailable.");
+        }
         const createdAt = clock();
-        post = {text, createdAt, expiresAt: createdAt + lifetime, likeCount: 0, commentCount: 0};
+        post = {text, ownerKey: memberKey, createdAt, expiresAt: createdAt + lifetime, likeCount: 0, commentCount: 0};
         tx.create(ref, post);
-        return {post: publicPost(id, post, false), serverTime: createdAt};
+        return {post: publicPost(id, post, false, memberKey), serverTime: createdAt};
       }
 
       checkActive(post, clock());
@@ -145,7 +152,8 @@ function createCommunityStories({firestore, clock = Date.now}) {
         if (!report.exists) {
           tx.create(reportRef, {createdAt});
           // Private count lets moderators locate reported stories in Firestore.
-          tx.update(ref, {reportCount: (post.reportCount || 0) + 1});
+          tx.update(ref, {reportCount: (post.reportCount || 0) + 1,
+            reportVersion: (post.reportVersion ?? post.reportCount ?? 0) + 1});
         }
         return {reported: true};
       }
@@ -159,22 +167,28 @@ function createCommunityStories({firestore, clock = Date.now}) {
         post.likeCount += data.liked ? 1 : -1;
         tx.update(ref, {likeCount: post.likeCount});
       }
-      const result = {post: publicPost(id, post, action === "like" ? data.liked : liked), serverTime};
+      if (action === "edit" && post.text !== text) {
+        // Preserve the original publish retry contract after the author edits.
+        tx.update(ref, {text, originalTextKey: post.originalTextKey || privateKey("text", id, post.text)});
+        post.text = text;
+      }
+      const result = {post: publicPost(id, post, action === "like" ? data.liked : liked, memberKey), serverTime};
       if (action === "comment") {
         const commentId = privateKey("comment", memberKey, id, data.requestId);
         const commentRef = ref.collection("comments").doc(commentId);
         const existing = await tx.get(commentRef);
         const createdAt = clock();
         checkActive(post, createdAt);
+        if (existing.get("removedAt")) throw new HttpsError("not-found", "Comment removed.");
         if (existing.exists && existing.get("text") !== text) invalid();
         if (!existing.exists) {
-          tx.create(commentRef, {text, createdAt});
+          tx.create(commentRef, {text, createdAt, ownerKey: memberKey});
           tx.update(ref, {commentCount: ++post.commentCount});
         }
         result.post.commentCount = post.commentCount;
         result.comment = publicComment(commentId, existing.data() || {text, createdAt});
         result.serverTime = createdAt;
-      } else if (action === "publish" && post.text !== text) {
+      } else if (action === "publish" && (post.originalTextKey ? post.originalTextKey !== privateKey("text", id, text) : post.text !== text)) {
         invalid();
       }
       return result;
