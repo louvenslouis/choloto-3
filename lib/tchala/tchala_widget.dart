@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '/components/draw_result_chip.dart';
 import '/components/home_page_scaffold.dart';
@@ -351,7 +353,7 @@ class _SymbolCard extends StatelessWidget {
       'cr' => (entry.creoleSymbol, entry.frenchTranslation),
       _ => (entry.frenchTranslation, entry.creoleSymbol),
     };
-    final chipSize = max(36.0, MediaQuery.textScalerOf(context).scale(18) + 14);
+    final ballSize = max(42.0, MediaQuery.textScalerOf(context).scale(18) + 14);
     return Container(
       padding: EdgeInsets.symmetric(
           horizontal: spacing.md, vertical: spacing.sm + spacing.xs),
@@ -376,11 +378,73 @@ class _SymbolCard extends StatelessWidget {
               ]),
           Wrap(spacing: spacing.xs, runSpacing: spacing.xs, children: [
             for (final n in entry.associatedNumbers)
-              DrawResultChip(
-                  value: n.toString().padLeft(2, '0'), size: chipSize),
+              _TchalaBall(value: n.toString().padLeft(2, '0'), size: ballSize),
           ]),
         ],
       )),
+    );
+  }
+}
+
+class _TchalaBall extends StatefulWidget {
+  const _TchalaBall({required this.value, required this.size});
+
+  final String value;
+  final double size;
+
+  @override
+  State<_TchalaBall> createState() => _TchalaBallState();
+}
+
+class _TchalaBallState extends State<_TchalaBall>
+    with SingleTickerProviderStateMixin {
+  late final _hop = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 520),
+  );
+
+  bool get _motionEnabled =>
+      !MediaQuery.disableAnimationsOf(context) &&
+      TickerMode.valuesOf(context).enabled;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_motionEnabled && _hop.isAnimating) _hop.reset();
+  }
+
+  @override
+  void dispose() {
+    _hop.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ball = DrawResultChip.ball(value: widget.value, size: widget.size);
+    if (!_motionEnabled) return ball;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: () {
+        if (!_hop.isAnimating) _hop.forward(from: 0);
+      },
+      child: AnimatedBuilder(
+        animation: _hop,
+        child: ball,
+        builder: (context, child) {
+          final t = _hop.value;
+          final spring = math.sin(5 * math.pi * t) * (1 - t) * (1 - t);
+          final stretch = 1 - .32 * spring;
+          final lift = widget.size * .32 * max(0.0, -spring);
+          return Transform(
+              alignment: Alignment.bottomCenter,
+              transform: Matrix4.diagonal3Values(1 / stretch, stretch, 1)
+                ..setTranslationRaw(0, -lift, 0),
+              transformHitTests: false,
+              child: child);
+        },
+      ),
     );
   }
 }

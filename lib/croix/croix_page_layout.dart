@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '/components/cross_poster_heading.dart';
 import '/components/cross_poster_surface.dart';
-import '/flutter_flow/flutter_flow_widgets.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -78,40 +77,6 @@ class CroixPageLayout extends StatelessWidget {
               ),
             );
           }),
-        ),
-      ),
-    );
-  }
-}
-
-class CroixShareButton extends StatelessWidget {
-  const CroixShareButton({super.key, required this.onPressed});
-
-  final Future<void> Function(BuildContext context) onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = FlutterFlowTheme.of(context);
-    final tokens = theme.designToken;
-    final strings = FFLocalizations.of(context);
-    return Tooltip(
-      message: strings.getText('croixsharetitle'),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48, minWidth: 180),
-        child: FFButtonWidget(
-          text: strings.getText('croix_share_image'),
-          icon: Icon(Icons.ios_share_rounded, size: 20, color: theme.onPrimary),
-          options: FFButtonOptions(
-            padding: EdgeInsets.symmetric(
-                horizontal: tokens.spacing.lg, vertical: tokens.spacing.sm),
-            borderRadius: BorderRadius.circular(tokens.radius.full),
-            color: theme.primary,
-            textStyle: tokens.vip.typography.action
-                .copyWith(color: theme.onPrimary, fontSize: 15),
-            maxLines: 2,
-            elevation: 0,
-          ),
-          onPressed: () => onPressed(context),
         ),
       ),
     );

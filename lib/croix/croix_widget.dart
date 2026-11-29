@@ -1,16 +1,14 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '/backend/backend.dart';
 import '/components/cross_widget.dart';
+import '/components/poster_share.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import 'croix_page_layout.dart';
-import 'croix_share.dart';
-import 'croix_share_platform.dart';
 export 'croix_model.dart';
 
 class CroixWidget extends StatefulWidget {
@@ -157,61 +155,7 @@ class _CroixWidgetState extends State<CroixWidget> {
       throw StateError('The cross visual is not ready to share.');
     }
 
-    const pixelRatio = 3.0;
-    final theme = FlutterFlowTheme.of(context);
-    final domain = FFLocalizations.of(context).getText('croix_share_domain');
-    final poster = await boundary.toImage(pixelRatio: pixelRatio);
-    try {
-      final image = _signedPoster(poster, pixelRatio, theme, domain);
-      try {
-        final data = await image.toByteData(format: ui.ImageByteFormat.png);
-        if (data == null) throw StateError('The cross could not be captured.');
-        return pngToJpeg(Uint8List.sublistView(data));
-      } finally {
-        image.dispose();
-      }
-    } finally {
-      poster.dispose();
-    }
-  }
-
-  ui.Image _signedPoster(ui.Image poster, double pixelRatio,
-      FlutterFlowTheme theme, String domain) {
-    final tokens = theme.designToken;
-    final width = poster.width / pixelRatio;
-    final padding = tokens.spacing.sm + tokens.spacing.xs;
-    final signature = TextPainter(
-      text: TextSpan(
-        text: domain,
-        style: tokens.vip.typography
-            .category(compact: true)
-            .copyWith(color: tokens.vip.goldLight),
-      ),
-      textDirection: ui.TextDirection.ltr,
-      textAlign: TextAlign.center,
-    );
-    try {
-      signature.layout(maxWidth: width);
-      final footerHeight =
-          ((signature.height + padding * 2) * pixelRatio).ceil();
-      final recorder = ui.PictureRecorder();
-      final canvas = ui.Canvas(recorder)
-        ..drawColor(tokens.background.home, BlendMode.src)
-        ..drawImage(poster, Offset.zero, Paint())
-        ..scale(pixelRatio);
-      signature.paint(
-          canvas,
-          Offset((width - signature.width) / 2,
-              poster.height / pixelRatio + padding));
-      final picture = recorder.endRecording();
-      try {
-        return picture.toImageSync(poster.width, poster.height + footerHeight);
-      } finally {
-        picture.dispose();
-      }
-    } finally {
-      signature.dispose();
-    }
+    return captureSignedPosterJpeg(context, boundary);
   }
 
   Future<void> _shareCroix(BuildContext shareContext) async {
@@ -243,20 +187,14 @@ class _CroixWidgetState extends State<CroixWidget> {
         throw StateError('The cross could not be captured.');
       }
       if (!shareContext.mounted) return;
-      final box = shareContext.findRenderObject() as RenderBox;
-      final viewport = Offset.zero & MediaQuery.sizeOf(shareContext);
-      final anchor =
-          (box.localToGlobal(Offset.zero) & box.size).intersect(viewport);
       final localizations = FFLocalizations.of(shareContext);
       bool stillCurrent() =>
           canShare() && identical(jpegBytes, _preparedJpegBytes);
-      final downloaded = await deliverPreparedCroixJpeg(
+      final downloaded = await sharePosterJpeg(
+        shareContext,
         jpegBytes,
         fileName: 'croix-de-la-chance.jpg',
         subject: localizations.getText('croixsharetitle'),
-        sharePositionOrigin: anchor.isEmpty
-            ? Rect.fromCenter(center: viewport.center, width: 1, height: 1)
-            : anchor,
         isCurrent: stillCurrent,
       );
       if (downloaded && stillCurrent() && mounted) {
@@ -341,7 +279,9 @@ class _CroixWidgetState extends State<CroixWidget> {
           },
           action: record == null
               ? null
-              : CroixShareButton(onPressed: (context) => _shareCroix(context)),
+              : PosterShareButton(
+                  tooltip: strings.getText('croixsharetitle'),
+                  onPressed: _shareCroix),
           child: content,
         );
       },

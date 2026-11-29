@@ -63,7 +63,7 @@ class _TirageResultRowState extends State<TirageResultRow> {
       // These six official marks contain dark lettering on transparent pixels.
       final logoNeedsBacking = result.tirage != 'ny' && result.tirage != 'fl';
       final chipSize = math.max(
-        (constraints.maxWidth * .115).clamp(34.0, 52.0),
+        (constraints.maxWidth * .115).clamp(42.0, 52.0),
         textScale.scale(18) + 14,
       );
       return Padding(
@@ -139,7 +139,7 @@ class _TirageResultRowState extends State<TirageResultRow> {
                 runSpacing: spacing.xs,
                 children: [
                   for (var i = 0; i < count; i++)
-                    DrawResultChip(
+                    DrawResultChip.ball(
                       value: valueOrDefault(
                           result.numeros.elementAtOrNull(i), '-'),
                       size: chipSize,

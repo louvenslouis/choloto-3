@@ -333,7 +333,7 @@ class _DrawSurfaceState extends State<_DrawSurface>
             final chipSize = math.max(
               wide
                   ? (width * .08).clamp(48.0, 64.0)
-                  : (width * .116).clamp(33.0, 44.0),
+                  : (width * .116).clamp(42.0, 44.0),
               textScale.scale(18) + 14,
             );
             final chipGap = wide ? tokens.spacing.sm : tokens.spacing.xs;
@@ -390,7 +390,7 @@ class _ResultChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chip = DrawResultChip(
+    final chip = DrawResultChip.ball(
       key: const ValueKey('home-result-chip'),
       value: value,
       size: size,
@@ -401,7 +401,7 @@ class _ResultChip extends StatelessWidget {
       child: chip,
       builder: (context, child) {
         final phase = ((arrival.value - index * .10) / .70).clamp(0.0, 1.0);
-        // Each numbered chip rocks onto its edge, then settles flat in its own slot.
+        // Each new number rocks into its slot.
         final settle = 1 - Curves.easeOutBack.transform(phase);
         return Transform(
           key: const ValueKey('home-result-chip-motion'),

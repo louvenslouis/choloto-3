@@ -1,4 +1,4 @@
-import '/autres/bingo/bingo/bingo_widget.dart';
+import '/autres/bingo/bingo/bingo_shareable_story.dart';
 import '/autres/bingo/bingo/bingo_screen_confetti.dart';
 import '/backend/backend.dart';
 import '/backend/schema/structs/index.dart';
@@ -225,7 +225,7 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
     required bool active,
   }) {
     if (story.hasBingo()) {
-      return BingoWidget(
+      return BingoShareableStory(
           key: Key('story_bingo_${index}_of_$storyCount'), active: active);
     }
     if (story.hasYoutubeLinks()) {

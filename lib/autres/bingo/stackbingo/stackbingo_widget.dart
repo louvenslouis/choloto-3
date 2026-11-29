@@ -19,10 +19,14 @@ class StackbingoWidget extends StatefulWidget {
     super.key,
     this.dataStack,
     this.vipResults = false,
+    this.active = true,
+    this.onResultChanged,
   });
 
   final List<DataStackStruct>? dataStack;
   final bool vipResults;
+  final bool active;
+  final ValueChanged<int>? onResultChanged;
 
   @override
   State<StackbingoWidget> createState() => _StackbingoWidgetState();
@@ -46,10 +50,12 @@ class _StackbingoWidgetState extends State<StackbingoWidget> {
   double? _dragStart;
   double _distance = 0;
   int _front = 0;
+  int? _entryCount;
 
   @override
   void initState() {
     super.initState();
+    _entryCount = widget.dataStack?.length;
     _model = createModel(context, () => StackbingoModel());
   }
 
@@ -62,15 +68,20 @@ class _StackbingoWidgetState extends State<StackbingoWidget> {
   @override
   void didUpdateWidget(StackbingoWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.dataStack?.length != oldWidget.dataStack?.length) {
+    final countChanged = widget.dataStack?.length != _entryCount;
+    if (countChanged) {
+      _entryCount = widget.dataStack?.length;
       _front = 0;
+    }
+    if (widget.active != oldWidget.active || countChanged) {
       _scheduleRotation();
     }
   }
 
   void _scheduleRotation() {
     _rotation?.cancel();
-    if ((widget.dataStack?.length ?? 0) < 2 ||
+    if (!widget.active ||
+        (widget.dataStack?.length ?? 0) < 2 ||
         MediaQuery.disableAnimationsOf(context) ||
         _dragStart != null) {
       return;
@@ -146,8 +157,10 @@ class _StackbingoWidgetState extends State<StackbingoWidget> {
           duration:
               reducedMotion ? Duration.zero : const Duration(milliseconds: 200),
           onSwipe: (_, next, __) {
+            if (!widget.active) return false;
             if (next != null && mounted) {
               setState(() => _front = next);
+              widget.onResultChanged?.call(next);
               _scheduleRotation();
             }
             return true;
@@ -156,13 +169,10 @@ class _StackbingoWidgetState extends State<StackbingoWidget> {
             final depth = (index - _front) % entries.length;
             return ExcludeSemantics(
               excluding: depth > 0,
-              child: Transform.rotate(
-                alignment: const Alignment(-.8, .72),
-                angle: depth * .035,
-                child: BingoStoryResultTicket(
-                  entry: entries[index],
-                  count: depth == 0 ? entries.length : 1,
-                ),
+              child: BingoTicketLayer(
+                entry: entries[index],
+                depth: depth,
+                total: entries.length,
               ),
             );
           },
@@ -250,4 +260,24 @@ class _StackbingoWidgetState extends State<StackbingoWidget> {
       ),
     );
   }
+}
+
+/// One sheet in both the interactive pile and its still JPEG.
+class BingoTicketLayer extends StatelessWidget {
+  const BingoTicketLayer(
+      {super.key,
+      required this.entry,
+      required this.depth,
+      required this.total});
+  final DataStackStruct entry;
+  final int depth;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) => Transform.rotate(
+        alignment: const Alignment(-.8, .72),
+        angle: depth * .035,
+        child:
+            BingoStoryResultTicket(entry: entry, count: depth == 0 ? total : 1),
+      );
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:choloto/components/draw_result_chip.dart';
 import 'package:choloto/components/illustrated_page_header.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
@@ -259,6 +260,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a tap bounces only its number and a drag scrolls the list',
+      (tester) async {
+    _setViewport(tester, const Size(390, 844), Brightness.dark);
+    await tester.pumpWidget(_app());
+    await _settlePage(tester);
+    final ball = find.widgetWithText(DrawResultChip, '07').first;
+    final neighbour = find.widgetWithText(DrawResultChip, '55').first;
+    final origin = tester.getCenter(ball);
+    final adjacent = tester.getCenter(neighbour);
+
+    final width = tester.getRect(ball).width;
+    await tester.tap(ball);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.getRect(ball).width, greaterThan(width * 1.15));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getRect(ball).width, lessThan(width * .94));
+    expect(tester.getCenter(ball).dy, lessThan(origin.dy - 4));
+    expect(tester.getCenter(neighbour), adjacent);
+    await tester.pump(const Duration(milliseconds: 370));
+    expect(tester.getCenter(ball), origin);
+
+    final dispatcher = tester.binding.platformDispatcher;
+    dispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pump();
+    await tester.tap(ball);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(tester.getCenter(ball), origin);
+
+    dispatcher.clearAccessibilityFeaturesTestValue();
+    await tester.pump();
+    final scroll = Scrollable.of(tester.element(ball)).position;
+    final before = scroll.pixels;
+    await tester.dragFrom(origin, const Offset(0, -90));
+    await tester.pumpAndSettle();
+    expect(scroll.pixels, greaterThan(before));
+  });
+
   testWidgets('a phone keyboard leaves matching symbols visible',
       (tester) async {
     _setViewport(tester, const Size(320, 568), Brightness.dark);
@@ -284,6 +326,13 @@ void main() {
     await tester.enterText(search, 'Purchase');
     await tester.pumpAndSettle();
     expect(find.text('Achte'), findsOneWidget);
+    final balls = find.byType(DrawResultChip);
+    expect(tester.widgetList<DrawResultChip>(balls).map((ball) => ball.value),
+        ['55', '07', '76', '36']);
+    expect(
+        find.descendant(
+            of: balls, matching: find.image(DrawResultChip.ballImage)),
+        findsNWidgets(4));
     await tester
         .tap(find.descendant(of: tabBar, matching: find.byType(Tab)).last);
     await tester.pumpAndSettle();

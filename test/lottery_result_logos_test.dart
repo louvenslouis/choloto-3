@@ -151,9 +151,23 @@ void main() {
         await tester.pump();
         expect(rowEvents - eventsBefore, florida ? 0 : 1);
         expect(find.byType(DrawResultChip), findsNWidgets(florida ? 4 : 3));
+        expect(find.image(DrawResultChip.ballImage),
+            findsNWidgets(florida ? 4 : 3));
         for (final number
             in florida ? ['00', '009', '-', '01'] : ['001', '02', '-']) {
-          expect(find.text(number), findsOneWidget);
+          final text = find.text(number);
+          expect(text, findsOneWidget);
+          final ball = tester.getRect(
+              find.ancestor(of: text, matching: find.byType(DrawResultChip)));
+          final textBounds = tester.getRect(text);
+          expect(textBounds.width, lessThanOrEqualTo(ball.width * .72 + .01));
+          expect(textBounds.center.dx, closeTo(ball.center.dx, .01));
+          final lettering =
+              find.ancestor(of: text, matching: find.byType(FittedBox));
+          expect(
+              lettering,
+              paintsExactlyCountTimes(
+                  #rotate, number == '-' ? 0 : number.length));
         }
         final period = find.text(florida
             ? '09:49 PM'
@@ -161,7 +175,8 @@ void main() {
                 ? 'Midday'
                 : 'Midi');
         expect(period, findsOneWidget);
-        final logo = tester.widget<Image>(find.byType(Image));
+        final logo = tester.widget<Image>(
+            find.image(AssetImage('assets/images/${entry.value}.png')));
         expect((logo.image as AssetImage).assetName,
             'assets/images/${entry.value}.png');
         expect(logo.fit, BoxFit.contain);

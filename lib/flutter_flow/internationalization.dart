@@ -420,6 +420,24 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       for (final language in FFLocalizations.languages())
         language: 'app.choloto.com',
     },
+    'bingo_poster_slogan': {
+      for (final language in FFLocalizations.languages())
+        language: 'DÒMI PÒV, LEVE RICH!',
+    },
+    'bingo_poster_invitation': {
+      for (final language in FFLocalizations.languages())
+        language: 'Inskri nan VIP CHOLOTO a',
+    },
+    'bingo_share_title': {
+      'fr': 'Partager la carte BINGO',
+      'cr': 'Pataje kat BINGO a',
+      'en': 'Share the BINGO card',
+    },
+    'bingo_share_error': {
+      'fr': 'Impossible de partager la carte BINGO pour le moment.',
+      'cr': 'Nou pa kapab pataje kat BINGO a kounye a.',
+      'en': 'The BINGO card could not be shared right now.',
+    },
     'croixsharetitle': {
       'fr': 'Partager la Croix de la Chance',
       'cr': 'Pataje Kwa Lachans',

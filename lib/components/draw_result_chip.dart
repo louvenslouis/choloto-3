@@ -1,48 +1,112 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 
-/// The brushed-gold number chip used in draw histories and on the home page.
+/// Numbered artwork shared by the draw results and the gold-chip surfaces.
 class DrawResultChip extends StatelessWidget {
-  const DrawResultChip({super.key, required this.value, required this.size});
+  const DrawResultChip({super.key, required this.value, required this.size})
+      : _ball = false;
+
+  const DrawResultChip.ball(
+      {super.key, required this.value, required this.size})
+      : _ball = true;
+
+  static const ballImage =
+      AssetImage('assets/images/home/draw_result_ball.webp');
+  static final _ballDigits = RegExp(r'^[0-9]{2,3}$');
 
   final String value;
   final double size;
+  final bool _ball;
 
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
-    return RepaintBoundary(
-      child: CustomPaint(
-        painter: _ResultChipPainter(
-            theme.designToken.vip.goldLight,
-            theme.warning,
-            theme.designToken.home.membership.colors.first,
-            theme.onPrimary),
-        child: SizedBox.square(
-          dimension: size,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-                size * .095, size * .10, size * .095, size * .14),
-            child: Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(value,
-                    style: theme.titleLarge.override(
-                      color: theme.onPrimary,
-                      fontSize: size * .43,
-                      letterSpacing: -.45,
-                      fontWeight: FontWeight.w900,
-                      lineHeight: 1,
-                    )),
-              ),
-            ),
-          ),
+    final text = Text(value,
+        style: theme.titleLarge.override(
+          color: theme.onPrimary,
+          fontSize: size * (_ball ? .47 : .43),
+          letterSpacing: -.45,
+          fontWeight: FontWeight.w900,
+          lineHeight: 1,
+        ));
+    final number = Padding(
+      padding: _ball
+          ? EdgeInsets.symmetric(horizontal: size * .14, vertical: size * .16)
+          : EdgeInsets.fromLTRB(
+              size * .095, size * .10, size * .095, size * .14),
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: _ball && _ballDigits.hasMatch(value)
+              ? _SphericalPrint(child: text)
+              : text,
         ),
       ),
     );
+    return RepaintBoundary(
+      child: SizedBox.square(
+        dimension: size,
+        child: _ball
+            ? Stack(fit: StackFit.expand, children: [
+                const Image(image: ballImage, excludeFromSemantics: true),
+                number,
+              ])
+            : CustomPaint(
+                painter: _ResultChipPainter(
+                    theme.designToken.vip.goldLight,
+                    theme.warning,
+                    theme.designToken.home.membership.colors.first,
+                    theme.onPrimary),
+                child: number,
+              ),
+      ),
+    );
+  }
+}
+
+/// Keeps the number in a single accessible text run. At paint time each digit
+/// follows the tangent of the sphere at its actual position in that run.
+class _SphericalPrint extends SingleChildRenderObjectWidget {
+  const _SphericalPrint({required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderSphericalPrint();
+}
+
+class _RenderSphericalPrint extends RenderProxyBox {
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final text = child;
+    if (text is! RenderParagraph || text.needsCompositing || size.isEmpty) {
+      super.paint(context, offset);
+      return;
+    }
+    final length = text.text.toPlainText().length;
+    for (var i = 0; i < length; i++) {
+      final boxes = text.getBoxesForSelection(
+          TextSelection(baseOffset: i, extentOffset: i + 1));
+      if (boxes.isEmpty) continue;
+      final glyph = boxes.first.toRect();
+      final x = 2 * glyph.center.dx / size.width - 1;
+      final recede = x * x;
+      final center = glyph.center;
+      final canvas = context.canvas;
+      canvas.save();
+      canvas.translate(offset.dx + center.dx - x * size.width * .024,
+          offset.dy + center.dy + (recede - .2) * size.height * .18);
+      canvas.rotate(.16 * x);
+      canvas.scale(1 - .22 * recede, 1 - .09 * recede);
+      canvas.translate(-center.dx, -center.dy);
+      canvas.clipRect(Rect.fromLTRB(glyph.left, 0, glyph.right, size.height),
+          doAntiAlias: false);
+      context.paintChild(text, Offset.zero);
+      canvas.restore();
+    }
   }
 }
 

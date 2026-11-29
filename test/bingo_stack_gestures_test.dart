@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -6,12 +7,14 @@ import 'package:choloto/app_state.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_ball_backdrop.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_dialog.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_screen_confetti.dart';
+import 'package:choloto/autres/bingo/bingo/bingo_shareable_story.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_widget.dart';
 import 'package:choloto/autres/bingo/stackbingo/bingo_story_result_ticket.dart';
 import 'package:choloto/autres/bingo/stackbingo/stackbingo_widget.dart';
 import 'package:choloto/backend/schema/structs/index.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
+import 'package:choloto/stories/story_page/story_page_widget.dart';
 import 'package:firebase_core/firebase_core.dart';
 // ignore: depend_on_referenced_packages
 import 'package:firebase_core_platform_interface/test.dart';
@@ -22,10 +25,90 @@ import 'package:flutter_card_swiper/flutter_card_swiper.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image/image.dart' as image;
 import 'package:lottie/lottie.dart';
 // ignore: implementation_imports
 import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
 import 'package:provider/provider.dart';
+// ignore: depend_on_referenced_packages
+import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
+
+import 'support/memory_firestore.dart';
+
+class _BingoShareSheet extends SharePlatform {
+  final posters = <Uint8List>[];
+  late Completer<ShareResult> sheet;
+
+  @override
+  Future<ShareResult> shareXFiles(
+    List<XFile> files, {
+    String? subject,
+    String? text,
+    Rect? sharePositionOrigin,
+    List<String>? fileNameOverrides,
+  }) async {
+    expect(fileNameOverrides, ['bingo.jpg']);
+    expect(files.single.mimeType, 'image/jpeg');
+    expect(subject, 'Partager la carte BINGO');
+    expect(sharePositionOrigin?.isEmpty, isFalse);
+    sheet = Completer<ShareResult>();
+    posters.add(await files.single.readAsBytes());
+    return sheet.future;
+  }
+
+  void dismiss() =>
+      sheet.complete(const ShareResult('', ShareResultStatus.dismissed));
+
+  void fail() => sheet.completeError(StateError('Share unavailable'));
+}
+
+Future<void> _openShareStory(WidgetTester tester, List<String> numbers,
+    {required Size size}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(ChangeNotifierProvider.value(
+    value: FFAppState(),
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: DarkModeTheme().materialTheme,
+      locale: const Locale('fr'),
+      supportedLocales: const [Locale('fr'), Locale('en'), Locale('cr')],
+      localizationsDelegates: const [
+        FFLocalizationsDelegate(),
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        FallbackMaterialLocalizationDelegate(),
+        FallbackCupertinoLocalizationDelegate(),
+      ],
+      home: Scaffold(
+          body: Builder(
+              builder: (context) => TextButton(
+                    onPressed: () =>
+                        showBingoDialog<void>(context: context, stories: [
+                      BingoStatusItem(
+                        publishedAt: DateTime(2026, 11, 29),
+                        dataStack: [
+                          for (final number in numbers)
+                            DataStackStruct(
+                                boul: number,
+                                valeur: 'LOTO',
+                                tirage: 'FLORIDA',
+                                periode: 'Soir'),
+                        ],
+                      ),
+                    ]),
+                    child: const Text('Open'),
+                  ))),
+    ),
+  ));
+  await tester.tap(find.text('Open'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
+  await tester.pump();
+}
 
 class _TestFontManifest extends Fake implements AssetManifest {
   @override
@@ -110,16 +193,22 @@ void main() {
     expect(find.byKey(const ValueKey('bingo-screen-confetti')), findsNothing);
   });
 
-  testWidgets('the five balls bounce in order on the visible story only',
+  testWidgets('the five balls repeat their wave on the visible story only',
       (tester) async {
-    Future<void> show({required bool active, bool reduced = false}) =>
+    Future<void> show(
+            {required bool active,
+            bool reduced = false,
+            bool tickers = true}) =>
         tester.pumpWidget(MaterialApp(
           home: MediaQuery(
             data: MediaQueryData(disableAnimations: reduced),
             child: Center(
                 child: SizedBox.square(
               dimension: 320,
-              child: BingoWidget(dataStack: const [], active: active),
+              child: TickerMode(
+                enabled: tickers,
+                child: BingoWidget(dataStack: const [], active: active),
+              ),
             )),
           ),
         ));
@@ -153,8 +242,16 @@ void main() {
     expect(lastHop[4], lessThan(rest[4] - 12));
     await tester.pump(const Duration(milliseconds: 500));
     expect(heights(), rest);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(heights(), rest);
+    await show(active: true);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(heights(), firstHop);
 
     await show(active: false);
+    await tester.pump(const Duration(seconds: 3));
+    expect(heights(), rest);
     await show(active: true);
     await tester.pump(const Duration(milliseconds: 240));
     expect(heights()[0], lessThan(rest[0] - 12));
@@ -164,6 +261,20 @@ void main() {
     await show(active: true, reduced: true);
     await tester.pump(const Duration(milliseconds: 240));
     expect(heights(), rest);
+    await show(active: true);
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(heights(), firstHop);
+    await tester.pump(const Duration(milliseconds: 960));
+    await show(active: true, tickers: false);
+    await tester.pump(const Duration(seconds: 3));
+    expect(heights(), rest);
+    await show(active: true);
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(heights(), firstHop);
+    await tester.pump(const Duration(milliseconds: 960));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('each visible burst requests one light impact', (tester) async {
@@ -383,6 +494,170 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the mixed reader offers sharing on its Bingo page',
+      (tester) async {
+    FFAppState.reset();
+    addTearDown(FFAppState.reset);
+    final state = FFAppState();
+    state.bingo.dataStack = [DataStackStruct(boul: '00X96')];
+    state.stories = [
+      StoriesStruct(postText: 'Actualité'),
+      StoriesStruct(bingo: MemoryReference('bingo/current')),
+    ];
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: state,
+      child: const MaterialApp(
+        supportedLocales: [Locale('en')],
+        localizationsDelegates: [FFLocalizationsDelegate()],
+        home: Scaffold(body: StoryPageWidget(id: 0)),
+      ),
+    ));
+    await tester.pump();
+    final share = find.byKey(const ValueKey('bingo-story-share')).hitTestable();
+    expect(find.text('Actualité'), findsOneWidget);
+    expect(share, findsNothing);
+    await tester.fling(find.byType(PageView), const Offset(-520, 0), 1100);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    final page = tester.widget<PageView>(find.byType(PageView)).controller!;
+    expect(page.page, closeTo(1, .01));
+    expect(find.byKey(const ValueKey('bingo-story-share')), findsOneWidget);
+    expect(share, findsOneWidget);
+    expect(find.text('00X96', findRichText: true), findsWidgets);
+    final poster = tester.getRect(find.byType(BingoBallBackdrop));
+    await tester.flingFrom(
+        Offset(poster.center.dx, poster.top + poster.height / 4),
+        const Offset(520, 0),
+        1100);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(share, findsNothing);
+    expect(find.text('Actualité'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sharing exports the visible ticket and pauses story playback',
+      (tester) async {
+    final platform = SharePlatform.instance;
+    final sheet = _BingoShareSheet();
+    SharePlatform.instance = sheet;
+    addTearDown(() => SharePlatform.instance = platform);
+    await _openShareStory(tester, ['11', '88'], size: const Size(320, 568));
+    final share = find.byKey(const ValueKey('bingo-story-share'));
+    final pile = find.byType(CardSwiper);
+    final tickets = find.descendant(
+        of: pile, matching: find.byType(BingoStoryResultTicket));
+    String front() =>
+        tester.widget<BingoStoryResultTicket>(tickets.last).entry.boul;
+    double progress() => tester
+        .widget<BingoStatusFrame>(find.byType(BingoStatusFrame))
+        .progressAnimation!
+        .value;
+
+    Future<image.Image> export() async {
+      final count = sheet.posters.length;
+      await tester.tap(share);
+      await tester.pump();
+      for (var i = 0; i < 150 && sheet.posters.length == count; i++) {
+        // Flutter's rasterizer and the JPEG encoder run outside the fake clock.
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 15)));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(sheet.posters, hasLength(count + 1));
+      return image.decodeJpg(sheet.posters.last)!;
+    }
+
+    expect(front(), '11');
+    final first = await export();
+    expect(first.width, greaterThan(500));
+    expect(first.height, greaterThan(first.width),
+        reason: 'The JPEG appends the signature below the square');
+    final footer = image.copyCrop(first,
+        x: 0,
+        y: first.width,
+        width: first.width,
+        height: first.height - first.width);
+    expect(footer.where((p) => p.luminance < 100).length,
+        greaterThan(footer.length * .7));
+    final inkRows =
+        footer.where((p) => p.luminance > 180).map((p) => p.y).toSet();
+    var lines = 0;
+    var lastInkRow = -footer.height;
+    for (final row in inkRows.toList()..sort()) {
+      // Group detached accents with their letters at the 3× export resolution.
+      if (row - lastInkRow > 6) lines++;
+      lastInkRow = row;
+    }
+    expect(lines, 3, reason: 'Slogan, VIP invitation, then domain');
+    for (final code in FFLocalizations.languages()) {
+      final strings = FFLocalizations(Locale(code));
+      expect(strings.getText('bingo_poster_slogan'), 'DÒMI PÒV, LEVE RICH!');
+      expect(strings.getText('bingo_poster_invitation'),
+          'Inskri nan VIP CHOLOTO a');
+    }
+    sheet.dismiss();
+    await tester.pump();
+
+    await tester.drag(find.byKey(const ValueKey('bingo-story-ticket-gesture')),
+        const Offset(-65, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump();
+    expect(front(), '88');
+    final second = await export();
+    expect(second.width, first.width);
+    expect(second.height, first.height);
+    // Both lots have the same metadata. Count the gold ink on the number
+    // itself to distinguish the two 8s from the two narrower 1s.
+    int numeralInk(image.Image poster) {
+      var ink = 0;
+      for (var y = (poster.width * .56).round();
+          y < poster.width * .76;
+          y += 2) {
+        for (var x = (poster.width * .14).round();
+            x < poster.width * .54;
+            x += 2) {
+          final pixel = poster.getPixel(x, y);
+          if (pixel.r > 165 && pixel.g > 100) ink++;
+        }
+      }
+      return ink;
+    }
+
+    expect(numeralInk(second), greaterThan(numeralInk(first) * 1.15));
+    if (exportDirectory.isNotEmpty) {
+      await tester.runAsync(() async {
+        final file = File('$exportDirectory/bingo-partage-88.jpg');
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(sheet.posters.last);
+      });
+    }
+    final pausedAt = progress();
+    await tester.pump(const Duration(seconds: 18));
+    await tester.pump();
+    expect(progress(), pausedAt);
+    expect(front(), '88');
+    sheet.fail();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('bingo-status-dialog')),
+        matching:
+            find.text('Impossible de partager la carte BINGO pour le moment.'),
+      ),
+      findsOneWidget,
+    );
+    expect(progress(), greaterThan(pausedAt));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.takeException(), isNull);
+  });
+
   for (final language in ['fr', 'en', 'cr']) {
     for (final brightness in [Brightness.dark, Brightness.light]) {
       for (final width in [320.0, 1280.0]) {
@@ -392,7 +667,8 @@ void main() {
               brightness;
           addTearDown(tester
               .binding.platformDispatcher.clearPlatformBrightnessTestValue);
-          tester.view.physicalSize = Size(width, 720);
+          final viewport = Size(width, width == 320 ? 568 : 720);
+          tester.view.physicalSize = viewport;
           tester.view.devicePixelRatio = 1;
           addTearDown(tester.view.resetPhysicalSize);
           addTearDown(tester.view.resetDevicePixelRatio);
@@ -449,8 +725,11 @@ void main() {
                     onNextStory: () => nextStories++,
                     onClose: () {},
                     storyCount: 3,
-                    foregroundChild: BingoStackLayer(dataStack: data),
-                    child: BingoWidget(dataStack: data, showStackLayer: false),
+                    onReaction: (_) {},
+                    onCommentPressed: () {},
+                    publishedAt: DateTime(2026, 11, 29),
+                    child: BingoShareableStory(
+                        dataStack: data, navigationBehind: true),
                   ),
                 ),
               ),
@@ -469,7 +748,30 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 1300));
           final effect = find.byKey(const ValueKey('bingo-screen-confetti'));
-          expect(tester.getRect(effect), Offset.zero & Size(width, 720));
+          final button = find.byKey(const ValueKey('bingo-story-share'));
+          expect(
+              find.descendant(
+                  of: button,
+                  matching: find.text({
+                    'fr': 'Partager le visuel',
+                    'en': 'Share image',
+                    'cr': 'Pataje imaj la',
+                  }[language]!)),
+              findsOneWidget);
+          expect(
+              find.descendant(
+                  of: button, matching: find.byIcon(Icons.ios_share_rounded)),
+              findsOneWidget);
+          final paper = tester.getRect(find.byType(BingoBallBackdrop).first);
+          final action = tester.getRect(button);
+          expect(action.top, greaterThanOrEqualTo(paper.bottom));
+          expect(action.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+          expect((Offset.zero & viewport).contains(action.center), isTrue);
+          expect(button.hitTestable(), findsOneWidget);
+          final comments = tester
+              .getRect(find.byKey(const ValueKey('bingo-story-comment-open')));
+          expect(action.bottom, lessThanOrEqualTo(comments.top));
+          expect(tester.getRect(effect), Offset.zero & viewport);
           expect(tester.widget<IgnorePointer>(effect).ignoring, isTrue);
           final cards = find.descendant(
               of: find.byType(CardSwiper),
