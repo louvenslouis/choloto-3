@@ -1,33 +1,26 @@
 import 'dart:async';
 
-import '/autres/bingo/stackbingo/stackbingo_widget.dart';
+import '/autres/bingo/stackbingo/bingo_story_result_ticket.dart';
 import '/backend/schema/structs/index.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'bingo_ball_backdrop.dart';
-import 'bingo_model.dart';
 import 'bingo_screen_confetti.dart';
-export 'bingo_model.dart';
 
 class BingoWidget extends StatefulWidget {
   const BingoWidget({
     super.key,
-    this.dataStack,
-    this.showStackLayer = true,
+    required this.result,
     this.active = true,
     this.navigationBehind = false,
     this.embedded = false,
-    this.onResultChanged,
   });
 
-  final List<DataStackStruct>? dataStack;
-  final bool showStackLayer;
+  final DataStackStruct? result;
   final bool active;
   final bool navigationBehind;
   final bool embedded;
-  final ValueChanged<int>? onResultChanged;
 
   @override
   State<BingoWidget> createState() => _BingoWidgetState();
@@ -35,7 +28,6 @@ class BingoWidget extends StatefulWidget {
 
 class _BingoWidgetState extends State<BingoWidget>
     with SingleTickerProviderStateMixin {
-  late final BingoModel _model;
   late final _balls = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1200),
@@ -44,12 +36,6 @@ class _BingoWidgetState extends State<BingoWidget>
   Future<void>? _loadingArtwork;
   bool _artworkReady = false;
   bool _loopEnabled = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _model = createModel(context, () => BingoModel());
-  }
 
   @override
   void didChangeDependencies() {
@@ -102,48 +88,49 @@ class _BingoWidgetState extends State<BingoWidget>
   void dispose() {
     _nextWave?.cancel();
     _balls.dispose();
-    _model.maybeDispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final data =
-        widget.dataStack ?? context.watch<FFAppState>().bingo.dataStack;
+    final result = widget.result;
     final theme = FlutterFlowTheme.of(context);
-    final card = ClipRRect(
-      borderRadius: BorderRadius.circular(theme.designToken.radius.lg),
-      child: GestureDetector(
-        behavior: widget.navigationBehind
-            ? HitTestBehavior.deferToChild
-            : HitTestBehavior.opaque,
-        onTap: widget.navigationBehind
-            ? null
-            : () {
-                logFirebaseEvent('BINGO_COMP_Card_99wwwxl3_ON_TAP');
-                _playBalls();
-                BingoScreenConfetti.replay(context);
-              },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            IgnorePointer(
-                child: ColoredBox(
-                    color: theme.secondaryBackground,
-                    child: BingoBallBackdrop(animation: _balls))),
-            if (widget.showStackLayer)
-              IgnorePointer(
-                ignoring: widget.navigationBehind && data.length < 2,
-                child: wrapWithModel(
-                  model: _model.stackbingoModel,
-                  updateCallback: () {},
-                  child: StackbingoWidget(
-                      dataStack: data,
-                      active: widget.active,
-                      onResultChanged: widget.onResultChanged),
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final card = IgnorePointer(
+      ignoring: widget.navigationBehind,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(theme.designToken.radius.lg),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            logFirebaseEvent('BINGO_COMP_Card_99wwwxl3_ON_TAP');
+            _playBalls();
+            BingoScreenConfetti.replay(context);
+          },
+          child: ColoredBox(
+            color: theme.secondaryBackground,
+            child: Stack(fit: StackFit.expand, children: [
+              BingoBallBackdrop(animation: _balls),
+              if (result != null)
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: reducedMotion ? 1.0 : 0.0, end: 1.0),
+                  duration: const Duration(milliseconds: 460),
+                  curve: Curves.easeOutBack,
+                  child: BingoStoryResultTicket(entry: result),
+                  builder: (context, progress, ticket) {
+                    final remaining = reducedMotion ? 0.0 : 1 - progress;
+                    final scale = 1 - .045 * remaining;
+                    return Transform(
+                      alignment: const Alignment(0, .55),
+                      transformHitTests: false,
+                      transform: Matrix4.diagonal3Values(scale, scale, 1)
+                        ..setTranslationRaw(0, 10 * remaining, 0),
+                      child: ticket,
+                    );
+                  },
                 ),
-              ),
-          ],
+            ]),
+          ),
         ),
       ),
     );
@@ -151,23 +138,6 @@ class _BingoWidgetState extends State<BingoWidget>
   }
 }
 
-/// The dialog places the ticket above its navigation targets so a gesture
-/// starting on the ticket turns the lot while one on the balls turns the story.
-class BingoStackLayer extends StatelessWidget {
-  const BingoStackLayer({super.key, required this.dataStack});
-  final List<DataStackStruct> dataStack;
-
-  @override
-  Widget build(BuildContext context) => _BingoCardBounds(
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(
-              FlutterFlowTheme.of(context).designToken.radius.lg),
-          child: StackbingoWidget(dataStack: dataStack),
-        ),
-      );
-}
-
-/// Backdrop and gesture layers share the same square even on short screens.
 class _BingoCardBounds extends StatelessWidget {
   const _BingoCardBounds({required this.child});
   final Widget child;

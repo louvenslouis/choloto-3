@@ -7,11 +7,12 @@ import 'package:choloto/app_state.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_ball_backdrop.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_dialog.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_screen_confetti.dart';
+import 'package:choloto/autres/bingo/bingo/bingo_reaction_service.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_shareable_story.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_widget.dart';
 import 'package:choloto/autres/bingo/stackbingo/bingo_story_result_ticket.dart';
-import 'package:choloto/autres/bingo/stackbingo/stackbingo_widget.dart';
 import 'package:choloto/backend/schema/structs/index.dart';
+import 'package:choloto/backend/schema/bingo_record.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:choloto/stories/story_page/story_page_widget.dart';
@@ -173,7 +174,7 @@ void main() {
       child: const MaterialApp(
         supportedLocales: [Locale('en')],
         localizationsDelegates: [FFLocalizationsDelegate()],
-        home: Scaffold(body: Center(child: BingoWidget(dataStack: []))),
+        home: Scaffold(body: Center(child: BingoWidget(result: null))),
       ),
     ));
     await tester.pump();
@@ -207,7 +208,7 @@ void main() {
               dimension: 320,
               child: TickerMode(
                 enabled: tickers,
-                child: BingoWidget(dataStack: const [], active: active),
+                child: BingoWidget(result: null, active: active),
               ),
             )),
           ),
@@ -345,7 +346,7 @@ void main() {
 
   testWidgets('the ticket rises once and opens at rest with reduced motion',
       (tester) async {
-    final entries = [DataStackStruct(boul: '68-12-34')];
+    final entry = DataStackStruct(boul: '68-12-34');
     Future<void> show(int story, {bool reduced = false}) =>
         tester.pumpWidget(MaterialApp(
           supportedLocales: const [Locale('en')],
@@ -355,8 +356,8 @@ void main() {
             child: Center(
               child: SizedBox.square(
                 dimension: 292,
-                child:
-                    StackbingoWidget(key: ValueKey(story), dataStack: entries),
+                child: BingoWidget(
+                    key: ValueKey(story), result: entry, embedded: true),
               ),
             ),
           ),
@@ -395,7 +396,7 @@ void main() {
           child: Center(
             child: SizedBox.square(
               dimension: 292,
-              child: BingoStoryResultTicket(entry: entry, count: 1),
+              child: BingoStoryResultTicket(entry: entry),
             ),
           ),
         ),
@@ -416,62 +417,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-      'reduced motion stops automatic rotation and preserves manual swipes',
+  testWidgets('reduced motion holds the status until the reader advances it',
       (tester) async {
-    final entries = [DataStackStruct(boul: '27'), DataStackStruct(boul: '107')];
-    Future<void> setMotion(bool reduced) => tester.pumpWidget(MaterialApp(
-          supportedLocales: const [Locale('en')],
-          localizationsDelegates: const [FFLocalizationsDelegate()],
-          home: Scaffold(
-            body: Center(
-              child: SizedBox.square(
-                dimension: 320,
-                child: MediaQuery(
-                  data: MediaQueryData(disableAnimations: reduced),
-                  child: StackbingoWidget(dataStack: entries),
-                ),
-              ),
-            ),
-          ),
-        ));
-    String front() => tester
-        .widget<BingoStoryResultTicket>(
-            find.byType(BingoStoryResultTicket).last)
-        .entry
-        .boul;
-    await setMotion(true);
-    await tester.pump(const Duration(seconds: 4));
-    expect(front(), '27');
-    final card = tester.getRect(find.byType(StackbingoWidget));
-    await tester.dragFrom(Offset(card.center.dx, card.top + card.height * .75),
-        const Offset(60, 0));
+    tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(
+        tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await _openShareStory(tester, ['27', '107'], size: const Size(320, 568));
+    final ticket = find.byType(BingoStoryResultTicket);
+    String number() => tester.widget<BingoStoryResultTicket>(ticket).entry.boul;
+    await tester.pump(const Duration(seconds: 18));
+    expect(number(), '27');
+    expect(find.byType(CardSwiper), findsNothing);
+    await tester.flingFrom(tester.getCenter(ticket), const Offset(-90, 0), 900);
     await tester.pump();
-    await tester.pump();
-    expect(front(), '107');
-    await tester.pump(const Duration(seconds: 4));
-    expect(front(), '107');
-    await setMotion(false);
-    expect(front(), '107');
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.pump();
-    expect(front(), '27');
-    await tester.pumpWidget(const SizedBox());
-    expect(tester.takeException(), isNull);
+    expect(number(), '107');
+    await tester.pump(const Duration(seconds: 18));
+    expect(number(), '107');
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('opening another publication restarts its own ticket pile',
+  testWidgets('each result is a navigable status in publication order',
       (tester) async {
     final stories = [
-      for (final values in [
-        ['27', '107'],
-        ['09•30', '68-12-34'],
-        ['00X96']
-      ])
-        BingoStatusItem(dataStack: [
-          for (final value in values) DataStackStruct(boul: value)
-        ]),
+      BingoStatusItem(selectedReaction: BingoReaction.positive, dataStack: [
+        for (final value in ['27', '107']) DataStackStruct(boul: value),
+      ]),
+      BingoStatusItem(selectedReaction: BingoReaction.negative, dataStack: [
+        for (final value in ['09•30', '68-12-34', '00X96'])
+          DataStackStruct(boul: value),
+      ]),
     ];
     await tester.pumpWidget(ChangeNotifierProvider.value(
       value: FFAppState(),
@@ -490,28 +465,44 @@ void main() {
     ));
     await tester.tap(find.text('Open'));
     await tester.pump();
-    // Start the swipe while the ticket is still moving into place.
-    await tester.pump(const Duration(milliseconds: 160));
+    await tester.pump(const Duration(milliseconds: 200));
     final tickets = find.byType(BingoStoryResultTicket);
-    String front() =>
-        tester.widget<BingoStoryResultTicket>(tickets.last).entry.boul;
-    expect(front(), '27');
-    final square = tester.getRect(find.byType(StackbingoWidget));
-    await tester.dragFrom(
-        Offset(square.center.dx, square.top + square.height * .75),
-        const Offset(-60, 0));
+    final frame = find.byType(BingoStatusFrame);
+    void expectStatus(int index, String number) {
+      expect(tickets, findsOneWidget);
+      expect(tester.widget<BingoStoryResultTicket>(tickets).entry.boul, number);
+      expect(tester.widget<BingoStatusFrame>(frame).currentStoryIndex, index);
+      expect(tester.widget<BingoStatusFrame>(frame).storyCount, 5);
+      expect(tester.widget<BingoStatusFrame>(frame).selectedReaction,
+          index < 2 ? BingoReaction.positive : BingoReaction.negative);
+      expect(find.byType(CardSwiper), findsNothing);
+    }
+
+    final square = tester.getRect(find.byType(BingoBallBackdrop));
+    final next = Offset(square.right - 35, square.top + square.height * .75);
+    final back = Offset(square.left + 35, next.dy);
+    expectStatus(0, '27');
+    await tester.pump(const Duration(seconds: 4));
+    expectStatus(0, '27');
+    await tester.flingFrom(next, const Offset(-60, 0), 900);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    expectStatus(1, '107');
+    await tester.tapAt(back);
     await tester.pump();
-    expect(front(), '107');
-    final next = Offset(square.right - 40, square.top + square.height * .25);
-    await tester.tapAt(next);
+    expectStatus(0, '27');
+    await tester.pump(const Duration(milliseconds: 15100));
     await tester.pump();
-    expect(front(), '09•30');
-    await tester.tapAt(next);
+    expectStatus(1, '107');
+    for (final (i, n) in ['09•30', '68-12-34', '00X96'].indexed) {
+      await tester.tapAt(next);
+      await tester.pump();
+      expectStatus(i + 2, n);
+    }
+    await tester.pump(const Duration(milliseconds: 15100));
     await tester.pump();
-    expect(front(), '00X96');
-    expect(find.text('×1'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+    expect(frame, findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 3));
     expect(tester.takeException(), isNull);
@@ -522,7 +513,10 @@ void main() {
     FFAppState.reset();
     addTearDown(FFAppState.reset);
     final state = FFAppState();
-    state.bingo.dataStack = [DataStackStruct(boul: '00X96')];
+    state.bingo.dataStack = [
+      DataStackStruct(boul: '00X96'),
+      DataStackStruct(boul: '09•30')
+    ];
     state.stories = [
       StoriesStruct(postText: 'Actualité'),
       StoriesStruct(bingo: MemoryReference('bingo/current')),
@@ -548,15 +542,75 @@ void main() {
     expect(find.byKey(const ValueKey('bingo-story-share')), findsOneWidget);
     expect(share, findsOneWidget);
     expect(find.text('00X96', findRichText: true), findsWidgets);
-    final poster = tester.getRect(find.byType(BingoBallBackdrop));
-    await tester.flingFrom(
-        Offset(poster.center.dx, poster.top + poster.height / 4),
-        const Offset(520, 0),
-        1100);
+    expect(find.byType(CardSwiper), findsNothing);
+    final firstPoster = tester.getRect(find.byType(BingoBallBackdrop));
+    await tester.tapAt(Offset(firstPoster.right - 24, firstPoster.center.dy));
     await tester.pump();
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 1));
     await tester.pump();
+    expect(page.page, closeTo(2, .01));
+    expect(find.text('09•30', findRichText: true), findsWidgets);
+    for (var i = 0; i < 2; i++) {
+      final poster = tester.getRect(find.byType(BingoBallBackdrop).last);
+      await tester.flingFrom(
+          Offset(poster.center.dx, poster.top + poster.height * .75),
+          const Offset(520, 0),
+          1100);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+    }
     expect(share, findsNothing);
+    expect(find.text('Actualité'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'mixed reader opens the requested publication after a multi-result Bingo',
+      (tester) async {
+    FFAppState.reset();
+    addTearDown(FFAppState.reset);
+    final state = FFAppState();
+    final reference = MemoryReference('bingo/current');
+    state.bingo.doc = reference;
+    state.bingo.dataStack = [
+      for (var i = 0; i < 18; i++) DataStackStruct(boul: '$i')
+    ];
+    final other = MemoryReference('bingo/other');
+    state.activeBingoStories = [
+      BingoRecord.getDocumentFromData({
+        'dataStack': [
+          {'boul': '071'},
+          {'boul': '89'}
+        ]
+      }, other)
+    ];
+    state.stories = [
+      StoriesStruct(bingo: reference),
+      StoriesStruct(bingo: other),
+      StoriesStruct(postText: 'Actualité')
+    ];
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: state,
+      child: const MaterialApp(
+        supportedLocales: [Locale('en')],
+        localizationsDelegates: [FFLocalizationsDelegate()],
+        home: Scaffold(body: StoryPageWidget(id: 1)),
+      ),
+    ));
+    await tester.pump();
+    final view = tester.widget<PageView>(find.byType(PageView));
+    expect(view.controller!.page, 18);
+    expect(find.text('071', findRichText: true), findsWidgets);
+    for (final page in [19, 20]) {
+      await tester.fling(find.byType(PageView), const Offset(-520, 0), 1100);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(view.controller!.page, closeTo(page, .01));
+      if (page == 19) expect(find.text('89', findRichText: true), findsWidgets);
+    }
     expect(find.text('Actualité'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
@@ -570,9 +624,7 @@ void main() {
     addTearDown(() => SharePlatform.instance = platform);
     await _openShareStory(tester, ['11', '88'], size: const Size(320, 568));
     final share = find.byKey(const ValueKey('bingo-story-share'));
-    final pile = find.byType(CardSwiper);
-    final tickets = find.descendant(
-        of: pile, matching: find.byType(BingoStoryResultTicket));
+    final tickets = find.byType(BingoStoryResultTicket);
     String front() =>
         tester.widget<BingoStoryResultTicket>(tickets.last).entry.boul;
     double progress() => tester
@@ -597,6 +649,11 @@ void main() {
     expect(front(), '11');
     final first = await export();
     expect(first.width, greaterThan(500));
+    // Sample the exposed backdrop above the balls and outside the ticket.
+    final backdrop =
+        first.getPixel((first.width * .1).round(), (first.width * .08).round());
+    expect(backdrop.b, greaterThan(backdrop.r + 15));
+    expect(backdrop.r, greaterThan(backdrop.g + 15));
     expect(first.height, greaterThan(first.width),
         reason: 'The JPEG appends the signature below the square');
     final footer = image.copyCrop(first,
@@ -625,8 +682,8 @@ void main() {
     sheet.dismiss();
     await tester.pump();
 
-    await tester.drag(find.byKey(const ValueKey('bingo-story-ticket-gesture')),
-        const Offset(-65, 0));
+    final poster = tester.getRect(find.byType(BingoBallBackdrop));
+    await tester.tapAt(Offset(poster.right - 30, poster.center.dy));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pump();
@@ -684,7 +741,8 @@ void main() {
   for (final language in ['fr', 'en', 'cr']) {
     for (final brightness in [Brightness.dark, Brightness.light]) {
       for (final width in [320.0, 1280.0]) {
-        testWidgets('real Bingo stack gestures $language $brightness $width',
+        testWidgets(
+            'single-ticket status navigation $language $brightness $width',
             (tester) async {
           tester.binding.platformDispatcher.platformBrightnessTestValue =
               brightness;
@@ -696,8 +754,7 @@ void main() {
           addTearDown(tester.view.resetPhysicalSize);
           addTearDown(tester.view.resetDevicePixelRatio);
           final captureKey = GlobalKey();
-          var previousStories = 0;
-          var nextStories = 0;
+          var index = 0;
           final data = [
             DataStackStruct(
                 boul: '107',
@@ -743,17 +800,19 @@ void main() {
                   FallbackCupertinoLocalizationDelegate(),
                 ],
                 home: Scaffold(
-                  body: BingoStatusFrame(
-                    onPreviousStory: () => previousStories++,
-                    onNextStory: () => nextStories++,
-                    onClose: () {},
-                    storyCount: 3,
-                    onReaction: (_) {},
-                    onCommentPressed: () {},
-                    publishedAt: DateTime(2026, 11, 29),
-                    child: BingoShareableStory(
-                        dataStack: data, navigationBehind: true),
-                  ),
+                  body: StatefulBuilder(
+                      builder: (_, change) => BingoStatusFrame(
+                            onPreviousStory: () => change(() => index--),
+                            onNextStory: () => change(() => index++),
+                            onClose: () {},
+                            storyCount: data.length,
+                            currentStoryIndex: index,
+                            onReaction: (_) {},
+                            onCommentPressed: () {},
+                            publishedAt: DateTime(2026, 11, 29),
+                            child: BingoShareableStory(
+                                result: data[index], navigationBehind: true),
+                          )),
                 ),
               ),
             ),
@@ -762,7 +821,7 @@ void main() {
               .runAsync(() async => Future<void>.delayed(Duration.zero));
           await tester.pump();
           await tester.runAsync(() async {
-            final context = tester.element(find.byType(StackbingoWidget));
+            final context = tester.element(find.byType(BingoBallBackdrop));
             await BingoBallBackdrop.preload(context);
             await precacheImage(
                 const AssetImage('assets/images/bingo/story_ticket.webp'),
@@ -796,9 +855,9 @@ void main() {
           expect(action.bottom, lessThanOrEqualTo(comments.top));
           expect(tester.getRect(effect), Offset.zero & viewport);
           expect(tester.widget<IgnorePointer>(effect).ignoring, isTrue);
-          final cards = find.descendant(
-              of: find.byType(CardSwiper),
-              matching: find.byType(BingoStoryResultTicket));
+          final cards = find.byType(BingoStoryResultTicket);
+          expect(cards, findsOneWidget);
+          expect(find.byType(CardSwiper), findsNothing);
           void expectFront(DataStackStruct entry) {
             expect(tester.widget<BingoStoryResultTicket>(cards.last).entry,
                 same(entry));
@@ -835,57 +894,31 @@ void main() {
 
           expectFront(data.first);
           await exportFrame(data.first.boul);
-          final card = tester.getRect(find.byType(StackbingoWidget));
+          final card = tester.getRect(find.byType(BingoBallBackdrop));
           final zone = Rect.fromLTRB(card.left, card.top + card.height * .58,
               card.right, card.top + card.height * .92);
-          // Drag both the face and the exposed layers of the physical ticket.
-          final starts = [
-            Offset(zone.center.dx, zone.top + 8),
-            Offset(zone.center.dx, zone.bottom - 8),
-            Offset(zone.left + 8, zone.center.dy),
-            Offset(zone.right - 8, zone.center.dy),
-            zone.center,
-          ];
-          for (var i = 0; i < starts.length; i++) {
-            await tester.dragFrom(starts[i], Offset(i.isEven ? 44 : -44, 5));
+          final right = Offset(zone.right - 24, zone.center.dy);
+          final left = Offset(zone.left + 24, zone.center.dy);
+          for (var i = 1; i < data.length; i++) {
+            if (i.isOdd) {
+              await tester.tapAt(right);
+            } else {
+              await tester.flingFrom(right, const Offset(-70, 0), 900);
+            }
             await tester.pump();
-            await tester.pump(const Duration(milliseconds: 250));
-            await tester.pump();
-            final front = data[(i + 1) % data.length];
-            expectFront(front);
-            if (i < data.length - 1) await exportFrame(front.boul);
-            expect(previousStories, 0);
-            expect(nextStories, 0);
+            await tester.pump(const Duration(milliseconds: 500));
+            expectFront(data[i]);
+            await exportFrame(data[i].boul);
           }
-
-          // Taps and vertical motions in the pile must not advance a story.
-          await tester.tapAt(zone.center);
-          await tester.dragFrom(zone.center, const Offset(8, 2));
+          await tester.tapAt(left);
+          await tester.pump();
+          expectFront(data[2]);
+          await tester.flingFrom(left, const Offset(70, 0), 900);
+          await tester.pump();
+          expectFront(data[1]);
           await tester.dragFrom(zone.center, const Offset(0, 40));
           await tester.pump();
           expectFront(data[1]);
-          expect(previousStories, 0);
-          expect(nextStories, 0);
-
-          // Automatic rotation must not race a held/cancelled manual swipe.
-          final heldSwipe = await tester.startGesture(zone.center);
-          await heldSwipe.moveBy(const Offset(30, 0));
-          await tester.pump(const Duration(seconds: 3));
-          expectFront(data[1]);
-          await heldSwipe.cancel();
-          await tester.pump();
-          expectFront(data[1]);
-
-          // The artwork above the ticket still belongs to Story navigation.
-          final left = Offset(card.left + 40, card.top + card.height * .25);
-          final right = Offset(card.right - 40, left.dy);
-          await tester.tapAt(left);
-          await tester.tapAt(right);
-          await tester.flingFrom(left, const Offset(150, 0), 1000);
-          await tester.flingFrom(right, const Offset(-150, 0), 1000);
-          await tester.pump();
-          expect(previousStories, 2);
-          expect(nextStories, 2);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(const Duration(seconds: 3));

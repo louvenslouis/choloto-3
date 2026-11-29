@@ -36,7 +36,6 @@ class StoryViewerShell extends StatefulWidget {
     this.onResume,
     this.navigationEnabled = true,
     this.navigationAboveChild = false,
-    this.foregroundOwnsHorizontalDrag = false,
     this.showHeader = true,
     this.showClose = true,
     this.aspectRatio = cholotoStoryAspectRatio,
@@ -62,7 +61,6 @@ class StoryViewerShell extends StatefulWidget {
   final VoidCallback? onResume;
   final bool navigationEnabled;
   final bool navigationAboveChild;
-  final bool foregroundOwnsHorizontalDrag;
   final bool showHeader;
   final bool showClose;
   final String previousLabel;
@@ -134,9 +132,6 @@ class _StoryViewerShellState extends State<StoryViewerShell> {
                   ),
                   behavior: HitTestBehavior.translucent,
                   onTap: widget.onPreviousStory,
-                  onHorizontalDragEnd: widget.foregroundOwnsHorizontalDrag
-                      ? _handleHorizontalDragEnd
-                      : null,
                 ),
               ),
             ),
@@ -150,9 +145,6 @@ class _StoryViewerShellState extends State<StoryViewerShell> {
                   ),
                   behavior: HitTestBehavior.translucent,
                   onTap: widget.onNextStory,
-                  onHorizontalDragEnd: widget.foregroundOwnsHorizontalDrag
-                      ? _handleHorizontalDragEnd
-                      : null,
                 ),
               ),
             ),
@@ -171,9 +163,7 @@ class _StoryViewerShellState extends State<StoryViewerShell> {
         onKeyEvent: _handleKeyEvent,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onHorizontalDragEnd: widget.foregroundOwnsHorizontalDrag
-              ? null
-              : _handleHorizontalDragEnd,
+          onHorizontalDragEnd: _handleHorizontalDragEnd,
           onLongPressStart: (_) => widget.onPause?.call(),
           onLongPressEnd: (_) => widget.onResume?.call(),
           child: Stack(
@@ -375,47 +365,47 @@ class _StoryViewerProgress extends StatelessWidget {
             spacing.sm,
             0.0,
           ),
-          child: AnimatedBuilder(
-            animation: progressAnimation,
-            builder: (context, _) => Row(
-              key: ValueKey('$keyPrefix-story-progress'),
-              children: List.generate(storyCount, (index) {
-                final progress = index < currentStoryIndex
-                    ? 1.0
-                    : index == currentStoryIndex
-                        ? progressAnimation.value
-                        : 0.0;
-
-                return Expanded(
-                  child: Padding(
-                    padding: EdgeInsetsDirectional.only(
-                      end: index == storyCount - 1 ? 0.0 : spacing.xs,
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(
-                        theme.designToken.radius.full,
+          child: RepaintBoundary(
+            child: LayoutBuilder(builder: (context, bounds) {
+              final gap = min(spacing.xs, bounds.maxWidth / storyCount / 4);
+              return Row(
+                key: ValueKey('$keyPrefix-story-progress'),
+                children: List.generate(storyCount, (index) {
+                  final fill = ColoredBox(color: theme.primary);
+                  Widget bar(double progress) => FractionallySizedBox(
+                        key: ValueKey('$keyPrefix-story-progress-fill-$index'),
+                        widthFactor: progress,
+                        heightFactor: 1.0,
+                        child: fill,
+                      );
+                  return Expanded(
+                    child: Padding(
+                      padding: EdgeInsetsDirectional.only(
+                        end: index == storyCount - 1 ? 0.0 : gap,
                       ),
-                      child: Container(
-                        key: ValueKey(
-                          '$keyPrefix-story-progress-track-$index',
-                        ),
-                        height: 3.0,
-                        color: theme.secondaryText.withValues(alpha: 0.35),
-                        alignment: AlignmentDirectional.centerStart,
-                        child: FractionallySizedBox(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                            theme.designToken.radius.full),
+                        child: Container(
                           key: ValueKey(
-                            '$keyPrefix-story-progress-fill-$index',
-                          ),
-                          widthFactor: progress,
-                          heightFactor: 1.0,
-                          child: ColoredBox(color: theme.primary),
+                              '$keyPrefix-story-progress-track-$index'),
+                          height: 3.0,
+                          color: theme.secondaryText.withValues(alpha: 0.35),
+                          alignment: AlignmentDirectional.centerStart,
+                          child: index == currentStoryIndex
+                              ? AnimatedBuilder(
+                                  animation: progressAnimation,
+                                  builder: (context, _) =>
+                                      bar(progressAnimation.value),
+                                )
+                              : bar(index < currentStoryIndex ? 1 : 0),
                         ),
                       ),
                     ),
-                  ),
-                );
-              }),
-            ),
+                  );
+                }),
+              );
+            }),
           ),
         ),
       ),

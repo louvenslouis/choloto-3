@@ -3,6 +3,8 @@ import 'dart:ui';
 
 import 'package:share_plus/share_plus.dart';
 
+const needsPreparedShareFile = false;
+
 Future<bool> deliverPreparedCroixJpeg(
   Uint8List jpegBytes, {
   required String fileName,

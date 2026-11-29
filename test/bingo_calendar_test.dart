@@ -79,7 +79,7 @@ void main() {
               )
               .decoration! as BoxDecoration;
 
-          expect(surface(2).gradient, theme.designToken.home.membership);
+          expect(surface(2).gradient, theme.designToken.home.vipAmethyst);
           expect(surface(1).color, theme.designToken.background.home);
           expect(find.text('×2'), findsOneWidget);
           await tester.tap(day(1));

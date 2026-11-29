@@ -4,7 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import '/croix/croix_share.dart';
+import '/croix/croix_share.dart'
+    if (dart.library.js_interop) 'poster_jpeg_web.dart';
 import '/croix/croix_share_platform.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
@@ -61,9 +62,7 @@ Future<Uint8List> captureSignedPosterJpeg(
     final image =
         _signedPoster(poster, pixelRatio, theme, domain, footerMessage);
     try {
-      final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (data == null) throw StateError('The poster could not be captured.');
-      return pngToJpeg(Uint8List.sublistView(data));
+      return await encodePosterJpeg(image);
     } finally {
       image.dispose();
     }

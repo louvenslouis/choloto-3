@@ -37,44 +37,66 @@ class BingoBallBackdrop extends StatelessWidget {
     final shadow = FlutterFlowTheme.of(context).designToken.shadow.md;
     return IgnorePointer(
       child: RepaintBoundary(
-        child: LayoutBuilder(builder: (context, bounds) {
-          final side = bounds.maxWidth;
-          return Stack(fit: StackFit.expand, children: [
-            const Image(
-                image: _stage, fit: BoxFit.cover, excludeFromSemantics: true),
-            for (final ball in _balls)
-              Positioned(
-                left: side * (ball.center.dx - ball.diameter / 2),
-                top: side * (ball.center.dy - ball.diameter / 2),
-                width: side * ball.diameter,
-                height: side * ball.diameter,
-                child: AnimatedBuilder(
-                  animation: animation,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                        shape: BoxShape.circle, boxShadow: [shadow]),
-                    child: Image(
-                        image: _images[ball.letter]!,
-                        excludeFromSemantics: true),
-                  ),
-                  builder: (context, child) {
-                    // A full hop and a smaller rebound, staggered from B to O.
-                    final t = ((animation.value - ball.index * .095) / .62)
-                        .clamp(0.0, 1.0);
-                    final hop = t < .68
-                        ? math.sin(math.pi * t / .68)
-                        : .24 * math.sin(math.pi * (t - .68) / .32);
-                    final tilt = ball.index.isEven ? -.12 : .12;
-                    return Transform.translate(
-                      offset: Offset(0, -side * .065 * hop),
-                      child: Transform.rotate(angle: tilt * hop, child: child),
-                    );
-                  },
+        child: Stack(fit: StackFit.expand, children: [
+          Image(
+            image: _stage,
+            fit: BoxFit.cover,
+            color: FFVipJewel.amethyst.light,
+            colorBlendMode: BlendMode.color,
+            excludeFromSemantics: true,
+          ),
+          Flow(
+            delegate: _BallWave(animation),
+            children: [
+              for (final ball in _balls)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle, boxShadow: [shadow]),
+                  child: Image(
+                      image: _images[ball.letter]!, excludeFromSemantics: true),
                 ),
-              ),
-          ]);
-        }),
+            ],
+          ),
+        ]),
       ),
     );
   }
+}
+
+/// Each ball and its shadow have their own retained layer. Only their
+/// transforms change during a wave; the backdrop and the ticket stay still.
+class _BallWave extends FlowDelegate {
+  _BallWave(this.animation) : super(repaint: animation);
+
+  final Animation<double> animation;
+
+  @override
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) =>
+      BoxConstraints.tight(
+          Size.square(constraints.maxWidth * _balls[i].diameter));
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    final side = context.size.width;
+    for (var i = 0; i < _balls.length; i++) {
+      final ball = _balls[i];
+      final t = ((animation.value - ball.index * .095) / .62).clamp(0.0, 1.0);
+      final hop = t < .68
+          ? math.sin(math.pi * t / .68)
+          : .24 * math.sin(math.pi * (t - .68) / .32);
+      final radius = side * ball.diameter / 2;
+      context.paintChild(i,
+          transform: Matrix4.translationValues(
+            side * ball.center.dx,
+            side * (ball.center.dy - .065 * hop),
+            0,
+          )
+            ..rotateZ((ball.index.isEven ? -.12 : .12) * hop)
+            ..translateByDouble(-radius, -radius, 0, 1));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BallWave oldDelegate) =>
+      animation != oldDelegate.animation;
 }

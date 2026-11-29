@@ -26,7 +26,10 @@ class BingoResultTile extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(12.0),
-      decoration: theme.designToken.home.panel,
+      decoration: theme.designToken.home.panel.copyWith(
+        gradient: theme.designToken.vip.felt,
+        border: Border.all(color: theme.designToken.vip.illustrationBorder),
+      ),
       child: Row(
         children: [
           DrawResultChip(

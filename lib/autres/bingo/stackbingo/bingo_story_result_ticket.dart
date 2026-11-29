@@ -11,11 +11,9 @@ class BingoStoryResultTicket extends StatelessWidget {
   const BingoStoryResultTicket({
     super.key,
     required this.entry,
-    required this.count,
   });
 
   final DataStackStruct entry;
-  final int count;
 
   // Registration points on the 600 × 600 illustration. Keep ink clear of
   // the side cutouts and the stacked gold edges under the front face.
@@ -23,7 +21,6 @@ class BingoStoryResultTicket extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = FlutterFlowTheme.of(context);
     final strings = FFLocalizations.of(context);
     final number = entry.boul.trim().isEmpty ? '—' : entry.boul.trim();
     final period = entry.periode.trim();
@@ -37,13 +34,7 @@ class BingoStoryResultTicket extends StatelessWidget {
     final periodLabel = day == null
         ? period
         : strings.getText(day ? 'home_draw_midday' : 'home_draw_evening');
-    final countLabel = count > 1
-        ? strings.getVariableText(
-            frText: '$count résultats',
-            enText: '$count results',
-            crText: '$count rezilta')
-        : '';
-    final label = [number, prize, market, periodLabel, countLabel]
+    final label = [number, prize, market, periodLabel]
         .where((part) => part.isNotEmpty)
         .join(', ');
 
@@ -79,37 +70,6 @@ class BingoStoryResultTicket extends StatelessWidget {
                   ),
                 ),
               ),
-              if (count > 1)
-                Positioned(
-                  right: 60 * unit,
-                  top: 493 * unit,
-                  width: 85 * unit,
-                  height: 44 * unit,
-                  child: Transform.rotate(
-                    angle: _tilt,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: theme.designToken.background.home,
-                        borderRadius: BorderRadius.circular(10 * unit),
-                        border: Border.all(
-                            color: theme.designToken.vip.goldLight,
-                            width: 2.5 * unit),
-                        boxShadow: [theme.designToken.shadow.sm],
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 5 * unit),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text('×$count',
-                              style: theme.designToken.vip.typography
-                                  .heading(27 * unit)
-                                  .copyWith(
-                                      color: theme.designToken.vip.goldLight)),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
             ]),
           ),
         );

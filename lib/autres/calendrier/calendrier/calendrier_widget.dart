@@ -446,7 +446,7 @@ class _DayTile extends StatelessWidget {
     final hasBingo = records.isNotEmpty;
     final displayedCount = entries.isEmpty ? records.length : entries.length;
     final tokens = theme.designToken;
-    final foregroundColor = hasBingo ? theme.onPrimary : theme.primaryText;
+    final foregroundColor = hasBingo ? theme.onDecorative : theme.primaryText;
 
     return AnimatedOpacity(
       duration: const Duration(milliseconds: 180),
@@ -459,12 +459,14 @@ class _DayTile extends StatelessWidget {
           child: Ink(
             decoration: BoxDecoration(
               color: hasBingo ? null : tokens.background.home,
-              gradient: hasBingo ? tokens.home.membership : null,
+              gradient: hasBingo ? tokens.home.vipAmethyst : null,
               borderRadius: BorderRadius.circular(11.0),
               border: Border.all(
                 color: _isToday
-                    ? (hasBingo ? theme.onPrimary : theme.primary)
-                    : (hasBingo ? tokens.vip.goldLight : tokens.home.panelEdge),
+                    ? (hasBingo ? theme.onDecorative : theme.primary)
+                    : (hasBingo
+                        ? tokens.home.amethystGlow
+                        : tokens.home.panelEdge),
                 width: _isToday ? 2.0 : 1.0,
               ),
               boxShadow: hasBingo ? [tokens.shadow.sm] : null,
@@ -592,7 +594,7 @@ class _BingoDaySheet extends StatelessWidget {
                     height: 46.0,
                     padding: const EdgeInsets.all(8.0),
                     decoration: BoxDecoration(
-                      gradient: theme.designToken.home.membership,
+                      gradient: theme.designToken.home.vipAmethyst,
                       borderRadius: BorderRadius.circular(14.0),
                     ),
                     child: Image.asset('assets/images/bingo-2.png'),

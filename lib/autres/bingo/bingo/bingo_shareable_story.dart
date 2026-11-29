@@ -1,16 +1,13 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:provider/provider.dart';
 
-import '/app_state.dart';
-import '/autres/bingo/stackbingo/stackbingo_widget.dart';
+import '/autres/bingo/stackbingo/bingo_story_result_ticket.dart';
 import '/backend/schema/structs/data_stack_struct.dart';
 import '/components/poster_share.dart';
+import '/croix/croix_share_platform.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
 import 'bingo_ball_backdrop.dart';
@@ -19,13 +16,13 @@ import 'bingo_widget.dart';
 class BingoShareableStory extends StatefulWidget {
   const BingoShareableStory({
     super.key,
-    this.dataStack,
+    required this.result,
     this.active = true,
     this.navigationBehind = false,
     this.onSharingChanged,
   });
 
-  final List<DataStackStruct>? dataStack;
+  final DataStackStruct? result;
   final bool active;
   final bool navigationBehind;
   final ValueChanged<bool>? onSharingChanged;
@@ -36,33 +33,26 @@ class BingoShareableStory extends StatefulWidget {
 
 class _BingoShareableStoryState extends State<BingoShareableStory> {
   final _posterKey = GlobalKey();
-  int _front = 0;
-  int _count = 0;
   bool _sharing = false;
   ModalRoute<dynamic>? _route;
   Object? _signature;
   int _revision = 0;
   Future<Uint8List?>? _preparation;
   Uint8List? _jpeg;
-  final _recentWebPosters = <Object, Uint8List>{};
 
-  Timer? _exportDelay;
-  bool _canPrepareExport = false;
+  late final _warmOnIntent = needsPreparedShareFile;
 
-  @override
-  void initState() {
-    super.initState();
-    if (kIsWeb) {
-      // Let the live ticket enter before painting a second card for JPEG export.
-      _exportDelay = Timer(const Duration(milliseconds: 500),
-          () => setState(() => _canPrepareExport = true));
+  void _prepareForShare() {
+    if (!_warmOnIntent ||
+        !_visible ||
+        _sharing ||
+        _jpeg != null ||
+        _preparation != null) {
+      return;
     }
-  }
-
-  @override
-  void dispose() {
-    _exportDelay?.cancel();
-    super.dispose();
+    setState(() {
+      unawaited(_prepare());
+    });
   }
 
   bool get _visible => mounted && widget.active && _route?.isCurrent != false;
@@ -78,7 +68,7 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
     if (_signature == signature) return;
     _signature = signature;
     _revision++;
-    _jpeg = _recentWebPosters[signature];
+    _jpeg = null;
     _preparation = null;
   }
 
@@ -88,7 +78,7 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
     try {
       await Future.wait([
         BingoBallBackdrop.preload(context),
-        if (_count > 0)
+        if (widget.result != null)
           precacheImage(
               const AssetImage('assets/images/bingo/story_ticket.webp'),
               context),
@@ -109,19 +99,13 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
         subtitle: strings.getText('bingo_poster_invitation'),
       ));
       if (!_visible || revision != _revision) return null;
-      if (kIsWeb) {
-        // Auto-rotation revisits these same tickets every few seconds.
-        _recentWebPosters[_signature!] = bytes;
-        if (_recentWebPosters.length > 4) {
-          _recentWebPosters.remove(_recentWebPosters.keys.first);
-        }
-      }
       return _jpeg = bytes;
     } catch (error) {
       debugPrint('Bingo poster preparation failed: $error');
       return null;
     } finally {
-      if (revision == _revision) _preparation = null;
+      // Release the hidden export tree after success or failure.
+      if (mounted && revision == _revision) setState(() => _preparation = null);
     }
   }
 
@@ -158,27 +142,21 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
     }
   }
 
-  Widget _buildCard(
-      BuildContext context, BoxConstraints bounds, List<DataStackStruct> data) {
-    final depthCount = math.min(3, data.length);
-    Object signature = (
+  Widget _buildCard(BuildContext context, BoxConstraints bounds) {
+    final result = widget.result;
+    // Compare values as historical results can be edited in place.
+    final signature = (
       bounds.biggest,
-      _front,
-      _count,
       FFLocalizations.of(context).languageCode,
       MediaQuery.textScalerOf(context),
+      result?.boul,
+      result?.tirage,
+      result?.periode,
+      result?.valeur,
     );
-    // Keep an immutable snapshot; historical entries can be edited in place.
-    for (var depth = 0; depth < depthCount; depth++) {
-      final d = data[(_front + depth) % _count];
-      signature = (signature, d.boul, d.tirage, d.periode, d.valeur);
-    }
     _setSignature(_visible ? signature : null);
-    if (_canPrepareExport && _visible && _jpeg == null) {
-      unawaited(_prepare());
-    }
     return Stack(fit: StackFit.expand, children: [
-      if (_visible && _jpeg == null && (_canPrepareExport || _sharing))
+      if (_visible && _jpeg == null && (_preparation != null || _sharing))
         ExcludeSemantics(
           child: IgnorePointer(
             child: RepaintBoundary(
@@ -188,12 +166,7 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
                     FlutterFlowTheme.of(context).designToken.radius.lg),
                 child: Stack(fit: StackFit.expand, children: [
                   const BingoBallBackdrop(animation: AlwaysStoppedAnimation(0)),
-                  for (var depth = depthCount - 1; depth >= 0; depth--)
-                    BingoTicketLayer(
-                      entry: data[(_front + depth) % _count],
-                      depth: depth,
-                      total: _count,
-                    ),
+                  if (result != null) BingoStoryResultTicket(entry: result),
                 ]),
               ),
             ),
@@ -201,25 +174,15 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
         ),
       BingoWidget(
         embedded: true,
-        dataStack: data,
+        result: result,
         active: widget.active && !_sharing,
         navigationBehind: widget.navigationBehind,
-        onResultChanged: (index) {
-          _setSignature(null);
-          setState(() => _front = index);
-        },
       ),
     ]);
   }
 
   @override
   Widget build(BuildContext context) {
-    final data =
-        widget.dataStack ?? context.watch<FFAppState>().bingo.dataStack;
-    if (data.length != _count) {
-      _front = 0;
-      _count = data.length;
-    }
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
@@ -229,17 +192,28 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
               constraints: const BoxConstraints(maxWidth: 400, maxHeight: 400),
               child: AspectRatio(
                 aspectRatio: 1,
-                child: LayoutBuilder(
-                    builder: (context, bounds) =>
-                        _buildCard(context, bounds, data)),
+                child: LayoutBuilder(builder: _buildCard),
               ),
             ),
           ),
           SizedBox(height: FlutterFlowTheme.of(context).designToken.spacing.sm),
-          PosterShareButton(
-            key: const ValueKey('bingo-story-share'),
-            tooltip: FFLocalizations.of(context).getText('bingo_share_title'),
-            onPressed: _share,
+          Focus(
+            canRequestFocus: false,
+            onFocusChange: (focused) {
+              if (focused) _prepareForShare();
+            },
+            child: MouseRegion(
+              onEnter: (_) => _prepareForShare(),
+              child: Listener(
+                onPointerDown: (_) => _prepareForShare(),
+                child: PosterShareButton(
+                  key: const ValueKey('bingo-story-share'),
+                  tooltip:
+                      FFLocalizations.of(context).getText('bingo_share_title'),
+                  onPressed: _share,
+                ),
+              ),
+            ),
           ),
         ]),
       ),

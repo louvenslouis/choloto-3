@@ -3,6 +3,7 @@ import 'dart:async';
 import '/auth/firebase_auth/auth_util.dart';
 import '/autres/bingo/bingo/bingo_dialog.dart';
 import '/autres/bingo/bingo/bingo_story_button.dart';
+import '/autres/bingo/bingo/bingo_status_pages.dart';
 import '/autres/bingo/bingo/bingo_screen_confetti.dart';
 import '/backend/backend.dart';
 import '/components/home_feature_section.dart';
@@ -225,7 +226,7 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
     final now = getCurrentTimestamp;
     _bingoRecords = List.unmodifiable(records);
     _model.bingooutput = records.firstOrNull;
-    _model.bingoStories = _activeBingoRecords(now);
+    FFAppState().activeBingoStories = _activeBingoRecords(now);
     _scheduleBingoExpirationRefresh(now);
 
     final latest = _model.bingooutput;
@@ -250,7 +251,8 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
     safeSetState(() {});
 
     final latestIsActive = latest != null &&
-        _model.bingoStories
+        FFAppState()
+            .activeBingoStories
             .any((record) => record.reference == latest.reference);
     if (!showAutomaticDialog ||
         !latestIsActive ||
@@ -260,7 +262,8 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
     }
 
     logFirebaseEvent('Home_alert_dialog');
-    await showBingoDialog(context: context, bingos: _model.bingoStories);
+    await showBingoDialog(
+        context: context, bingos: FFAppState().activeBingoStories);
     if (!mounted) return;
     logFirebaseEvent('Home_update_app_state');
     FFAppState().updateBingoStruct((bingo) => bingo..vue = true);
@@ -291,7 +294,7 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
       () {
         if (!mounted) return;
         final refreshedAt = getCurrentTimestamp;
-        _model.bingoStories = _activeBingoRecords(refreshedAt);
+        FFAppState().activeBingoStories = _activeBingoRecords(refreshedAt);
         _scheduleBingoExpirationRefresh(refreshedAt);
         safeSetState(() {});
       },
@@ -454,11 +457,13 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
   }
 
   Widget? _buildStoriesRail(BuildContext context) {
+    final statusCount = FFAppState().activeBingoStories.fold<int>(0,
+        (total, bingo) => total + bingoStatusResults(bingo.dataStack).length);
     if (!(_youtubeStoriesLoading ||
         _youtubeStoriesLoadFailed ||
         _model.youtubeStories.isNotEmpty ||
         isBingoStoryCollectionAvailable(
-          activeStoryCount: _model.bingoStories.length,
+          activeStoryCount: statusCount,
         ))) {
       return null;
     }
@@ -468,18 +473,19 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
       onRetry: () => unawaited(_loadYoutubeStories()),
       stories: [
         if (isBingoStoryCollectionAvailable(
-          activeStoryCount: _model.bingoStories.length,
+          activeStoryCount: statusCount,
         ))
           BingoStoryButton(
             viewed: FFAppState().bingo.vue,
-            storyCount: _model.bingoStories.length,
+            storyCount: statusCount,
             onTap: () async {
               logFirebaseEvent(
                 'HOME_PAGE_bingo_story_ON_TAP',
               );
               await showBingoDialog(
                 context: context,
-                bingos: _model.bingoStories
+                bingos: FFAppState()
+                    .activeBingoStories
                     .where(
                       (record) => isBingoActive(
                         bingoDate: record.date,

@@ -4,6 +4,9 @@ library;
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:choloto/components/poster_jpeg_web.dart';
 
 import 'package:choloto/croix/croix_share_platform.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,6 +44,7 @@ void _replaceNavigatorProperty(String key, JSAny? value) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   const fileName = 'croix-de-la-chance.jpg';
   const title = 'Partager la Croix de la Chance';
   // The Flutter browser test server serves files in test/. A visual run can
@@ -131,6 +135,32 @@ void main() {
     expect(download.name, fileName);
     await expectPoster(await download.blob);
     expect(web.document.querySelector('a[download="$fileName"]'), isNull);
+  }
+
+  test('the browser encodes the signed poster dimensions and colors as JPEG',
+      () async {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    canvas.drawColor(const ui.Color(0xFFCC2211), ui.BlendMode.src);
+    canvas.drawRect(const ui.Rect.fromLTWH(0, 32, 64, 16),
+        ui.Paint()..color = const ui.Color(0xFF1133CC));
+    final picture = recorder.endRecording();
+    final poster = await picture.toImage(64, 48);
+    addTearDown(picture.dispose);
+    addTearDown(poster.dispose);
+    final decoded = image.decodeJpg(await encodePosterJpeg(poster))!;
+    expect((decoded.width, decoded.height), (64, 48));
+    expect(decoded.getPixel(32, 16).r, closeTo(204, 5));
+    expect(decoded.getPixel(32, 40).b, closeTo(204, 5));
+  });
+
+  for (final supportsFiles in [true, false, null]) {
+    test('poster warm-up follows browser file sharing support: $supportsFiles',
+        () {
+      browser(supportsFiles: supportsFiles);
+      expect(needsPreparedShareFile, supportsFiles == true);
+      expect(shares, isEmpty);
+    });
   }
 
   for (final activation in [true, null]) {

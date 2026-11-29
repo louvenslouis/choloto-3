@@ -111,6 +111,15 @@ class FFAppState extends ChangeNotifier {
     prefs.setString('ff_user', value);
   }
 
+  // Both story readers use the same active publications already loaded by Home.
+  // These records live only for the session. Only the latest Bingo is persisted.
+  List<BingoRecord> _activeBingoStories = const [];
+  List<BingoRecord> get activeBingoStories => _activeBingoStories;
+  set activeBingoStories(List<BingoRecord> records) {
+    _activeBingoStories = List.unmodifiable(records);
+    notifyListeners();
+  }
+
   BingoStruct _bingo = BingoStruct();
   BingoStruct get bingo => _bingo;
   set bingo(BingoStruct value) {

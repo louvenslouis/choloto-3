@@ -1,4 +1,5 @@
 import '/components/home_story_bubble.dart';
+import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import 'package:flutter/material.dart';
 
@@ -54,6 +55,8 @@ class BingoStoryButton extends StatelessWidget {
         id: 'bingo-story',
         label: strings.getText('bingo_story_label'),
         asset: 'assets/images/bingo-boloto.png',
+        backgroundGradient:
+            FlutterFlowTheme.of(context).designToken.home.vipAmethyst,
       ),
     );
   }

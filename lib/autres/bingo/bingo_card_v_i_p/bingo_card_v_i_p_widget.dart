@@ -92,7 +92,8 @@ class _BingoCardVIPWidgetState extends State<BingoCardVIPWidget> {
       borderRadius: BorderRadius.circular(tokens.radius.md),
       clipBehavior: Clip.antiAlias,
       child: Ink(
-        decoration: tokens.home.panel,
+        decoration: tokens.vip.pass
+            .copyWith(borderRadius: BorderRadius.circular(tokens.radius.md)),
         child: AnimatedSize(
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
@@ -170,7 +171,7 @@ class _BingoCardVIPWidgetState extends State<BingoCardVIPWidget> {
                       wrapWithModel(
                         model: _model.stackbingoModel,
                         updateCallback: () => safeSetState(() {}),
-                        child: const StackbingoWidget(vipResults: true),
+                        child: const StackbingoWidget(),
                       ),
                       if (loggedIn) ...[
                         SizedBox(height: tokens.spacing.sm),

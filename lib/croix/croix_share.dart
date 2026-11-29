@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:image/image.dart' as image_codec;
 
@@ -16,4 +17,10 @@ Uint8List pngToJpeg(Uint8List pngBytes, {int quality = 95}) {
   return Uint8List.fromList(
     image_codec.encodeJpg(decodedImage, quality: quality),
   );
+}
+
+Future<Uint8List> encodePosterJpeg(ui.Image image) async {
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  if (data == null) throw StateError('The poster could not be captured.');
+  return pngToJpeg(Uint8List.sublistView(data));
 }

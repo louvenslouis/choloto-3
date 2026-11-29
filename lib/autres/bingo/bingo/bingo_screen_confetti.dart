@@ -19,6 +19,8 @@ class BingoScreenConfetti extends StatefulWidget {
   /// A null ID marks a non-Bingo page in the mixed story reader.
   final Object? storyId;
   final Widget child;
+  // The three ribbons use keyed outlines. Runtime Lottie trim paths caused
+  // recursive path measurement while painting these ribbons on the Web.
   static const _asset = 'assets/jsons/Confetti.json';
   static BingoConfettiSound? _spare;
 

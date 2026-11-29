@@ -14,6 +14,7 @@ import 'bingo_screen_confetti.dart';
 import 'bingo_shareable_story.dart';
 import 'bingo_reaction_button.dart';
 import 'bingo_story_button.dart';
+import 'bingo_status_pages.dart';
 import 'bingo_widget.dart';
 
 const bingoStatusAspectRatio = cholotoStoryAspectRatio;
@@ -32,7 +33,6 @@ class BingoStatusFrame extends StatelessWidget {
   const BingoStatusFrame({
     super.key,
     required this.child,
-    this.foregroundChild,
     this.onClose,
     this.publishedAt,
     this.selectedReaction,
@@ -57,7 +57,6 @@ class BingoStatusFrame extends StatelessWidget {
   });
 
   final Widget child;
-  final Widget? foregroundChild;
   final VoidCallback? onClose;
   final DateTime? publishedAt;
   final BingoReaction? selectedReaction;
@@ -98,7 +97,7 @@ class BingoStatusFrame extends StatelessWidget {
       // Lay out live ticket text at the actual phone width. Custom story
       // content uses the original fixed canvas and scale-down behavior.
       return Center(
-        child: content is BingoWidget || content is BingoStackLayer
+        child: content is BingoWidget
             ? box
             : FittedBox(fit: BoxFit.scaleDown, child: box),
       );
@@ -139,6 +138,8 @@ class BingoStatusFrame extends StatelessWidget {
           child: Image.asset(
             'assets/images/bg_bingo_-_Moyenne.jpeg',
             fit: BoxFit.cover,
+            color: FFVipJewel.amethyst.light,
+            colorBlendMode: BlendMode.color,
             excludeFromSemantics: true,
           ),
         ),
@@ -150,9 +151,6 @@ class BingoStatusFrame extends StatelessWidget {
           progressAnimation ?? const AlwaysStoppedAnimation<double>(0.0),
       navigationEnabled: navigationEnabled,
       navigationAboveChild: true,
-      foregroundOwnsHorizontalDrag: foregroundChild != null ||
-          (content is BingoShareableStory &&
-              (content.dataStack?.length ?? 0) > 1),
       foregroundChild: shareable
           ? _BingoStoryBody(
               headerHeight: publishedAt != null
@@ -166,9 +164,7 @@ class BingoStatusFrame extends StatelessWidget {
               engagement: engagement,
               child: child,
             )
-          : foregroundChild == null
-              ? null
-              : present(foregroundChild!),
+          : null,
       showHeader: publishedAt != null,
       showClose: onClose != null,
       onPreviousStory: onPreviousStory ?? () {},
@@ -695,7 +691,10 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
   late final List<int?> _commentCounts;
   late final List<BingoPublicComment?> _commentPreviews;
   final _commentController = TextEditingController();
-  var _currentIndex = 0;
+  late final _pages = bingoStatusPages(widget.stories.map((story) =>
+      story.content == null ? story.dataStack : const <DataStackStruct>[]));
+  int _pageIndex = 0;
+  int get _publicationIndex => _pages[_pageIndex].publication;
   var _reactionPending = false;
   var _commentPending = false;
   var _commentSheetOpen = false;
@@ -806,20 +805,23 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
   }
 
   void _selectStory(int index) {
+    final previousPublication = _publicationIndex;
     FocusScope.of(context).unfocus();
     _commentFeedbackTimer?.cancel();
     _commentController.clear();
     setState(() {
-      _currentIndex = index;
+      _pageIndex = index;
       _sharing = false;
       _commentFeedback = null;
     });
     _restartProgress();
-    unawaited(_loadCommentStatus(index));
+    if (_publicationIndex != previousPublication) {
+      unawaited(_loadCommentStatus(_publicationIndex));
+    }
   }
 
   void _setSharing(int storyIndex, bool sharing) {
-    if (!mounted || _currentIndex != storyIndex || _sharing == sharing) return;
+    if (!mounted || _pageIndex != storyIndex || _sharing == sharing) return;
     _sharing = sharing;
     if (sharing) {
       _pauseProgress();
@@ -881,22 +883,22 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
   }
 
   void _showPreviousStory() {
-    if (_currentIndex == 0) {
+    if (_pageIndex == 0) {
       _restartProgress();
       return;
     }
-    _selectStory(_currentIndex - 1);
+    _selectStory(_pageIndex - 1);
   }
 
   void _showNextStory() {
     if (!mounted) {
       return;
     }
-    if (_currentIndex >= widget.stories.length - 1) {
+    if (_pageIndex >= _pages.length - 1) {
       Navigator.of(context).pop();
       return;
     }
-    _selectStory(_currentIndex + 1);
+    _selectStory(_pageIndex + 1);
   }
 
   void _close() {
@@ -910,7 +912,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
     _pauseProgress();
     setState(() => _commentSheetOpen = true);
     try {
-      final storyIndex = _currentIndex;
+      final storyIndex = _publicationIndex;
       await showBingoPublicCommentsSheet(
         context: context,
         bingoReference: widget.stories[storyIndex].reference,
@@ -934,7 +936,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
       return;
     }
 
-    final storyIndex = _currentIndex;
+    final storyIndex = _publicationIndex;
     final story = widget.stories[storyIndex];
     setState(() => _reactionPending = true);
     try {
@@ -975,7 +977,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
       return false;
     }
 
-    final storyIndex = _currentIndex;
+    final storyIndex = _publicationIndex;
     final bingoReference = widget.stories[storyIndex].reference;
     _commentFeedbackTimer?.cancel();
     _progressController.stop();
@@ -993,7 +995,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
           bingoReference: bingoReference,
         );
       }
-      if (mounted && storyIndex == _currentIndex) {
+      if (mounted && storyIndex == _publicationIndex) {
         succeeded = true;
         _commentController.clear();
         FocusScope.of(context).unfocus();
@@ -1004,7 +1006,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
         );
       }
     } catch (_) {
-      if (mounted && storyIndex == _currentIndex) {
+      if (mounted && storyIndex == _publicationIndex) {
         _showCommentFeedback(
           FFLocalizations.of(context).getText('bingo_story_comment_error'),
           isError: true,
@@ -1020,12 +1022,13 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
 
   @override
   Widget build(BuildContext context) {
-    final index = _currentIndex;
-    final story = widget.stories[index];
+    final index = _pageIndex;
+    final page = _pages[index];
+    final story = widget.stories[page.publication];
     return BingoStatusFrame(
       onClose: _close,
       publishedAt: story.publishedAt,
-      selectedReaction: _selectedReactions[_currentIndex],
+      selectedReaction: _selectedReactions[page.publication],
       reactionPending: _reactionPending,
       reactionReference: story.reference,
       onReaction: _react,
@@ -1033,12 +1036,12 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
       onCommentPressed: () => _showComments(autofocus: true),
       commentFeedback: _commentFeedback,
       commentFeedbackIsError: _commentFeedbackIsError,
-      commentStatus: _commentStatuses[_currentIndex],
-      commentCount: _commentCounts[_currentIndex],
-      commentPreview: _commentPreviews[_currentIndex],
+      commentStatus: _commentStatuses[page.publication],
+      commentCount: _commentCounts[page.publication],
+      commentPreview: _commentPreviews[page.publication],
       onViewComments: _showComments,
-      storyCount: widget.stories.length,
-      currentStoryIndex: _currentIndex,
+      storyCount: _pages.length,
+      currentStoryIndex: index,
       progressAnimation: _progressController,
       onPreviousStory: _showPreviousStory,
       onNextStory: _showNextStory,
@@ -1047,7 +1050,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
       child: story.content ??
           BingoShareableStory(
             key: ValueKey('bingo-story-content-$index'),
-            dataStack: story.dataStack,
+            result: page.result,
             navigationBehind: true,
             onSharingChanged: (sharing) => _setSharing(index, sharing),
           ),

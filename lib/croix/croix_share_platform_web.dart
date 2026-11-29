@@ -7,6 +7,18 @@ import 'package:web/web.dart' as web;
 
 import 'croix_download_web.dart';
 
+// Only file sharing needs a ready JPEG within the original user gesture.
+// Download-only browsers can wait until the user actually requests a poster.
+bool get needsPreparedShareFile {
+  try {
+    final sample = web.File(<JSUint8Array>[Uint8List(1).toJS].toJS,
+        'poster.jpg', web.FilePropertyBag(type: 'image/jpeg'));
+    return web.window.navigator.canShare(web.ShareData(files: [sample].toJS));
+  } catch (_) {
+    return false;
+  }
+}
+
 Future<bool> deliverPreparedCroixJpeg(
   Uint8List jpegBytes, {
   required String fileName,

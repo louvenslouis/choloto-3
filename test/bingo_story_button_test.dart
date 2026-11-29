@@ -4,14 +4,13 @@ import 'package:choloto/autres/bingo/bingo/bingo_comment_service.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_reaction_service.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_story_button.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_public_comments_sheet.dart';
-import 'package:choloto/flutter_flow/flutter_flow_swipeable_stack.dart';
+import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/flutter_flow_util.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_card_swiper/flutter_card_swiper.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webviewx_plus/webviewx_plus.dart';
@@ -413,6 +412,17 @@ void main() {
     expect(
       tester.getSize(find.byKey(const ValueKey('bingo-story-circle'))),
       const Size.square(72.0),
+    );
+    final coverGradient = DarkModeTheme().designToken.home.vipAmethyst;
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('bingo-story-circle')),
+        matching: find.byWidgetPredicate((widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration as BoxDecoration).gradient == coverGradient),
+      ),
+      findsOneWidget,
     );
     expect(find.byKey(const ValueKey('bingo-story-count')), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
@@ -1104,98 +1114,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1100));
     await tester.pump();
     expect(find.byKey(const ValueKey('third-bingo-status')), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-      'stacked Bingo cards own swipes in their zone without changing Story swipes',
-      (tester) async {
-    tester.view.physicalSize = const Size(360, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final stackInteractionKey = GlobalKey();
-    final stackController = CardSwiperController();
-    addTearDown(stackController.dispose);
-    var stackSwipeCount = 0;
-    var storySwipeCount = 0;
-
-    await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('fr'),
-        supportedLocales: const [Locale('fr'), Locale('en'), Locale('cr')],
-        localizationsDelegates: const [
-          FFLocalizationsDelegate(),
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-          FallbackMaterialLocalizationDelegate(),
-          FallbackCupertinoLocalizationDelegate(),
-        ],
-        home: Scaffold(
-          body: BingoStatusFrame(
-            onPreviousStory: () => storySwipeCount += 1,
-            onNextStory: () => storySwipeCount += 1,
-            foregroundChild: Align(
-              alignment: Alignment.bottomCenter,
-              child: SizedBox(
-                key: stackInteractionKey,
-                width: 400.0,
-                height: 126.0,
-                child: FlutterFlowSwipeableStack(
-                  key: const ValueKey('stacked-bingo-swipe-zone'),
-                  itemBuilder: (_, index) => ColoredBox(
-                    color: index == 0 ? Colors.amber : Colors.orange,
-                  ),
-                  itemCount: 2,
-                  controller: stackController,
-                  onSwipeFn: (_) => stackSwipeCount += 1,
-                  onRightSwipe: (_) {},
-                  onLeftSwipe: (_) {},
-                  onUpSwipe: (_) {},
-                  onDownSwipe: (_) {},
-                  loop: true,
-                  cardDisplayCount: 2,
-                  scale: 1.0,
-                  threshold: 0.18,
-                  allowedSwipeDirection:
-                      AllowedSwipeDirection.symmetric(horizontal: true),
-                ),
-              ),
-            ),
-            child: const SizedBox.expand(),
-          ),
-        ),
-      ),
-    );
-
-    final cardSwiper = tester.widget<CardSwiper>(find.byType(CardSwiper));
-    expect(
-      cardSwiper.padding,
-      const EdgeInsets.symmetric(horizontal: 20.0, vertical: 25.0),
-    );
-
-    await tester.drag(
-      find.byKey(const ValueKey('stacked-bingo-swipe-zone')),
-      const Offset(-90.0, 0.0),
-    );
-    await tester.pumpAndSettle();
-
-    expect(stackSwipeCount, 1);
-    expect(storySwipeCount, 0);
-
-    final frame = tester.getRect(
-      find.byKey(const ValueKey('bingo-status-frame')),
-    );
-    await tester.flingFrom(
-      Offset(frame.center.dx, frame.top + 160.0),
-      const Offset(-240.0, 0.0),
-      1200.0,
-    );
-    await tester.pump();
-
-    expect(stackSwipeCount, 1);
-    expect(storySwipeCount, 1);
     expect(tester.takeException(), isNull);
   });
 

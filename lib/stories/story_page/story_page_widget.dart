@@ -1,7 +1,7 @@
 import '/autres/bingo/bingo/bingo_shareable_story.dart';
+import '/autres/bingo/bingo/bingo_status_pages.dart';
 import '/autres/bingo/bingo/bingo_screen_confetti.dart';
 import '/backend/backend.dart';
-import '/backend/schema/structs/index.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -53,21 +53,34 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
 
   @override
   Widget build(BuildContext context) {
-    context.watch<FFAppState>();
-    final stories = FFAppState().stories.toList();
-    final initialPage = stories.isEmpty
+    final state = context.watch<FFAppState>();
+    final stories = state.stories;
+    final resultsByBingo = {
+      if (state.bingo.doc != null) state.bingo.doc!.path: state.bingo.dataStack,
+      for (final record in state.activeBingoStories)
+        record.reference.path: record.dataStack,
+    };
+    // An old local snapshot can have results but no document reference.
+    // Associate it only when the feed identifies a single Bingo.
+    if (state.bingo.doc == null && resultsByBingo.isEmpty) {
+      final paths =
+          stories.where((s) => s.hasBingo()).map((s) => s.bingo!.path).toSet();
+      if (paths.length == 1) {
+        resultsByBingo[paths.single] = state.bingo.dataStack;
+      }
+    }
+    final statuses = bingoStatusPages(stories.map((story) =>
+        resultsByBingo[story.bingo?.path] ?? const <DataStackStruct>[]));
+    final initialPublication =
+        (widget.id ?? 0).clamp(0, max(0, stories.length - 1));
+    final initialPage = statuses.isEmpty
         ? 0
-        : max(
-            0,
-            min(
-              valueOrDefault<int>(widget.id, 0),
-              stories.length - 1,
-            ),
-          );
+        : statuses.indexWhere((page) => page.publication == initialPublication);
     _model.pageViewController ??= PageController(initialPage: initialPage);
 
-    final visibleIndex = min(_visibleIndex ?? initialPage, stories.length - 1);
-    final visibleStory = stories.isEmpty ? null : stories[visibleIndex];
+    final visibleIndex = min(_visibleIndex ?? initialPage, statuses.length - 1);
+    final visibleStory =
+        visibleIndex < 0 ? null : stories[statuses[visibleIndex].publication];
     final pages = ColoredBox(
       color: FlutterFlowTheme.of(context).primaryBackground,
       child: Stack(
@@ -87,15 +100,16 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
               padding: const EdgeInsets.fromLTRB(0.0, 0.0, 0.0, 40.0),
               child: PageView.builder(
                 controller: _model.pageViewController,
-                itemCount: stories.length,
+                itemCount: statuses.length,
                 onPageChanged: (index) => setState(() => _visibleIndex = index),
                 itemBuilder: (context, index) {
-                  final story = stories[index];
+                  final page = statuses[index];
+                  final story = stories[page.publication];
                   return Padding(
                     padding: const EdgeInsets.all(8.0),
                     child: Column(
                       children: [
-                        _buildHeader(context, index, stories.length),
+                        _buildHeader(context, index, statuses.length),
                         const SizedBox(height: 10.0),
                         Expanded(
                           child: Container(
@@ -108,7 +122,10 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
                               context,
                               story,
                               index,
-                              stories.length,
+                              statuses.length,
+                              result: page.result,
+                              bingoAvailable:
+                                  resultsByBingo.containsKey(story.bingo?.path),
                               active: index == visibleIndex,
                             ),
                           ),
@@ -119,33 +136,30 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
                 },
               ),
             ),
-          if (stories.length > 1)
+          if (statuses.length > 1)
             Align(
               alignment: const AlignmentDirectional(0.0, -1.0),
               child: Padding(
                 padding: const EdgeInsets.only(top: 8.0),
-                child: smooth_page_indicator.SmoothPageIndicator(
-                  controller: _model.pageViewController!,
-                  count: stories.length,
-                  axisDirection: Axis.horizontal,
-                  onDotClicked: (index) async {
-                    await _model.pageViewController!.animateToPage(
-                      index,
-                      duration: const Duration(milliseconds: 500),
-                      curve: Curves.ease,
-                    );
-                    safeSetState(() {});
-                  },
-                  effect: smooth_page_indicator.SlideEffect(
-                    spacing: 8.0,
-                    radius: 8.0,
-                    dotWidth: 40.0,
-                    dotHeight: 8.0,
-                    dotColor: FlutterFlowTheme.of(context).accent1,
-                    activeDotColor: FlutterFlowTheme.of(context).primary,
-                    paintStyle: PaintingStyle.fill,
-                  ),
-                ),
+                child: LayoutBuilder(builder: (context, bounds) {
+                  final cell = bounds.maxWidth / statuses.length;
+                  final spacing = min(8.0, cell / 5);
+                  return smooth_page_indicator.SmoothPageIndicator(
+                    controller: _model.pageViewController!,
+                    count: statuses.length,
+                    axisDirection: Axis.horizontal,
+                    onDotClicked: _goToPage,
+                    effect: smooth_page_indicator.SlideEffect(
+                      spacing: spacing,
+                      radius: 8.0,
+                      dotWidth: min(40.0, cell - spacing),
+                      dotHeight: 8.0,
+                      dotColor: FlutterFlowTheme.of(context).accent1,
+                      activeDotColor: FlutterFlowTheme.of(context).primary,
+                      paintStyle: PaintingStyle.fill,
+                    ),
+                  );
+                }),
               ),
             ),
         ],
@@ -154,8 +168,22 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
     return SizedBox(
       width: double.infinity,
       height: MediaQuery.sizeOf(context).height,
-      child: BingoScreenConfetti(storyId: visibleStory?.bingo, child: pages),
+      child: BingoScreenConfetti(
+          storyId: resultsByBingo.containsKey(visibleStory?.bingo?.path)
+              ? (visibleStory!.bingo, visibleIndex)
+              : null,
+          child: pages),
     );
+  }
+
+  void _goToPage(int index) {
+    final controller = _model.pageViewController!;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      controller.jumpToPage(index);
+    } else {
+      controller.animateToPage(index,
+          duration: const Duration(milliseconds: 500), curve: Curves.ease);
+    }
   }
 
   Widget _buildHeader(BuildContext context, int index, int storyCount) {
@@ -222,11 +250,28 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
     StoriesStruct story,
     int index,
     int storyCount, {
+    required DataStackStruct? result,
+    required bool bingoAvailable,
     required bool active,
   }) {
     if (story.hasBingo()) {
-      return BingoShareableStory(
-          key: Key('story_bingo_${index}_of_$storyCount'), active: active);
+      if (!bingoAvailable) return const _UnavailableStory();
+      return LayoutBuilder(
+          builder: (context, bounds) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (tap) {
+                  final next = index +
+                      (tap.localPosition.dx < bounds.maxWidth / 2 ? -1 : 1);
+                  if (next < 0 || next >= storyCount) return;
+                  _goToPage(next);
+                },
+                child: BingoShareableStory(
+                  key: Key('story_bingo_${index}_of_$storyCount'),
+                  result: result,
+                  navigationBehind: true,
+                  active: active,
+                ),
+              ));
     }
     if (story.hasYoutubeLinks()) {
       return StreamBuilder<YoutubeLinksRecord>(

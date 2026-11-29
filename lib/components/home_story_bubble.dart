@@ -168,12 +168,14 @@ class HomeStoryCover extends StatelessWidget {
     required this.id,
     required this.label,
     required this.asset,
+    this.backgroundGradient,
     this.thumbnailUrl = '',
   });
 
   final String id;
   final String label;
   final String asset;
+  final Gradient? backgroundGradient;
   final String thumbnailUrl;
 
   @override
@@ -181,7 +183,8 @@ class HomeStoryCover extends StatelessWidget {
     final theme = FlutterFlowTheme.of(context);
     final tokens = theme.designToken;
     final artwork = DecoratedBox(
-      decoration: BoxDecoration(gradient: tokens.home.hero),
+      decoration:
+          BoxDecoration(gradient: backgroundGradient ?? tokens.home.hero),
       child: Padding(
         padding: EdgeInsets.fromLTRB(tokens.spacing.sm, tokens.spacing.xs,
             tokens.spacing.sm, tokens.spacing.md),

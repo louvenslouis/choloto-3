@@ -4,6 +4,8 @@ import 'dart:ui';
 import 'croix_share_platform_native.dart'
     if (dart.library.js_interop) 'croix_share_platform_web.dart' as platform;
 
+bool get needsPreparedShareFile => platform.needsPreparedShareFile;
+
 /// Returns true when the browser downloaded the JPEG instead of opening a
 /// native share sheet.
 Future<bool> deliverPreparedCroixJpeg(
