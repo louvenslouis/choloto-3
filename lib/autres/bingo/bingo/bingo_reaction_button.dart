@@ -4,6 +4,7 @@ import '/flutter_flow/flutter_flow_widgets.dart';
 import 'package:flutter/material.dart';
 
 import 'bingo_reaction_service.dart';
+import 'bingo_story_action.dart';
 
 /// Shares the existing Bingo reactions and their total across VIP and stories.
 class BingoReactionButton extends StatefulWidget {
@@ -12,6 +13,7 @@ class BingoReactionButton extends StatefulWidget {
     this.reference,
     this.selectedReaction,
     this.enabled = true,
+    this.inline = false,
     required this.onReaction,
     this.onMenuOpened,
     this.onMenuClosed,
@@ -20,6 +22,7 @@ class BingoReactionButton extends StatefulWidget {
   final DocumentReference? reference;
   final BingoReaction? selectedReaction;
   final bool enabled;
+  final bool inline;
   final ValueChanged<BingoReaction> onReaction;
   final VoidCallback? onMenuOpened;
   final VoidCallback? onMenuClosed;
@@ -62,6 +65,56 @@ class _BingoReactionButtonState extends State<BingoReactionButton> {
     final theme = FlutterFlowTheme.of(context);
     final tokens = theme.designToken;
     final strings = FFLocalizations.of(context);
+    if (widget.inline) {
+      final actions = [
+        for (final reaction in BingoReaction.values)
+          BingoStoryAction(
+            key: ValueKey(reaction == BingoReaction.positive
+                ? 'bingo-story-like'
+                : 'bingo-story-dislike'),
+            selected: widget.selectedReaction == reaction,
+            label: strings.getText(reaction == BingoReaction.positive
+                ? 'bingo_won_short'
+                : 'bingo_missed_short'),
+            icon: reaction == BingoReaction.positive
+                ? Icons.emoji_events_outlined
+                : Icons.remove_circle_outline,
+            onPressed:
+                widget.enabled ? () => widget.onReaction(reaction) : null,
+          ),
+      ];
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (MediaQuery.textScalerOf(context).scale(15) > 22) ...[
+          actions.first,
+          SizedBox(height: tokens.spacing.sm),
+          actions.last
+        ] else
+          IntrinsicHeight(
+              child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                Expanded(child: actions.first),
+                SizedBox(width: tokens.spacing.sm),
+                Expanded(child: actions.last),
+              ])),
+        FutureBuilder<int>(
+            future: _count,
+            builder: (context, snapshot) {
+              final count = snapshot.data ?? 0;
+              if (count == 0 && !snapshot.hasError) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: EdgeInsets.only(top: tokens.spacing.xs),
+                child: Text(
+                    "${strings.getText('bingo_reactions')} · ${snapshot.hasError ? '—' : count}",
+                    textAlign: TextAlign.end,
+                    style:
+                        theme.labelSmall.copyWith(color: theme.secondaryText)),
+              );
+            }),
+      ]);
+    }
     return PopupMenuButton<BingoReaction>(
       enabled: widget.enabled,
       tooltip: strings.getText('bingo_reactions'),

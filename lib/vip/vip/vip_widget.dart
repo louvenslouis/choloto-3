@@ -121,15 +121,7 @@ class _VipWidgetState extends State<VipWidget> {
   Future<void> _showTip() async {
     logFirebaseEvent('VIP_FloatingActionButton_qjsc5kip_ON_TAP');
     logFirebaseEvent('FloatingActionButton_bottom_sheet');
-    await showModalBottomSheet<void>(
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      context: context,
-      builder: (context) => SingleChildScrollView(
-        padding: MediaQuery.viewInsetsOf(context),
-        child: const DonWidget(),
-      ),
-    );
+    await showTipSheet(context);
   }
 
   Widget _membershipContent(BuildContext context) {

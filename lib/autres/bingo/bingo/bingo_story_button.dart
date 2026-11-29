@@ -53,10 +53,42 @@ class BingoStoryButton extends StatelessWidget {
       semanticLabel: strings.getText('bingo_story_open'),
       child: HomeStoryCover(
         id: 'bingo-story',
-        label: strings.getText('bingo_story_label'),
-        asset: 'assets/images/bingo-boloto.png',
+        illustration: const _BingoBubbleBalls(),
         backgroundGradient:
             FlutterFlowTheme.of(context).designToken.home.vipAmethyst,
+      ),
+    );
+  }
+}
+
+class _BingoBubbleBalls extends StatelessWidget {
+  const _BingoBubbleBalls();
+
+  @override
+  Widget build(BuildContext context) {
+    // Two staggered rows keep all five letters readable in the circle.
+    const positions = [
+      ('b', 0.0, 4.0),
+      ('i', 18.0, 0.0),
+      ('n', 36.0, 4.0),
+      ('g', 9.0, 20.0),
+      ('o', 29.0, 20.0),
+    ];
+    return FittedBox(
+      child: SizedBox(
+        width: 58,
+        height: 42,
+        child: Stack(children: [
+          for (final (letter, left, top) in positions)
+            Positioned(
+              left: left,
+              top: top,
+              width: 22,
+              height: 22,
+              child: Image.asset('assets/images/bingo/story_ball_$letter.webp',
+                  excludeFromSemantics: true),
+            ),
+        ]),
       ),
     );
   }

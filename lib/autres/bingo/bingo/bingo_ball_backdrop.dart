@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -16,6 +17,52 @@ const _balls = [
   (letter: 'g', index: 3, center: Offset(.678, .338), diameter: .282),
   (letter: 'b', index: 0, center: Offset(.095, .329), diameter: .362),
 ];
+
+/// A static reflection of the stage behind the viewer's bottom controls.
+class BingoStoryBottomGlow extends StatelessWidget {
+  const BingoStoryBottomGlow({super.key, required this.backgroundColor});
+
+  final Color backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: FractionallySizedBox(
+        alignment: Alignment.bottomCenter,
+        heightFactor: .32,
+        widthFactor: 1,
+        child: RepaintBoundary(
+          child: ClipRect(
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    backgroundColor,
+                    backgroundColor.withValues(alpha: .50)
+                  ],
+                ),
+              ),
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(
+                    sigmaX: 22, sigmaY: 22, tileMode: TileMode.clamp),
+                child: Image(
+                  image: _stage,
+                  fit: BoxFit.cover,
+                  color: FFVipJewel.amethyst.light,
+                  colorBlendMode: BlendMode.color,
+                  excludeFromSemantics: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class BingoBallBackdrop extends StatelessWidget {
   const BingoBallBackdrop({super.key, required this.animation});

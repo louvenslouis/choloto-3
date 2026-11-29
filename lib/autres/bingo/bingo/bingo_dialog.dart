@@ -7,8 +7,10 @@ import '/flutter_flow/flutter_flow_util.dart';
 import '/stories/story_viewer_shell.dart';
 import 'package:flutter/material.dart';
 
+import 'bingo_ball_backdrop.dart';
 import 'bingo_comment_service.dart';
 import 'bingo_public_comments_sheet.dart';
+import 'bingo_reaction_dialog.dart';
 import 'bingo_reaction_service.dart';
 import 'bingo_screen_confetti.dart';
 import 'bingo_shareable_story.dart';
@@ -28,6 +30,12 @@ typedef BingoCommentSubmitter = Future<void> Function(
   String comment,
   DocumentReference? bingoReference,
 );
+
+typedef BingoReactionUpdater = Future<BingoReactionUpdate> Function({
+  required BingoStruct bingo,
+  required BingoReaction requestedReaction,
+  required bool updateCurrentState,
+});
 
 class BingoStatusFrame extends StatelessWidget {
   const BingoStatusFrame({
@@ -105,28 +113,31 @@ class BingoStatusFrame extends StatelessWidget {
 
     final content = child;
     final shareable = content is BingoShareableStory;
-    final engagement =
-        onReaction != null || onCommentPressed != null || onViewComments != null
-            ? _BingoStoryEngagementBar(
-                reactionReference: reactionReference,
-                onMenuOpened: onPause,
-                onMenuClosed: onResume,
-                selectedReaction: selectedReaction,
-                reactionEnabled: !reactionPending,
-                onReaction: onReaction,
-                commentEnabled: !commentPending,
-                onCommentPressed: onCommentPressed,
-                commentFeedback: commentFeedback,
-                commentFeedbackIsError: commentFeedbackIsError,
-                commentStatus: commentStatus,
-                onViewComments: onViewComments,
-                commentCount: commentCount,
-                commentPreview: commentPreview,
-              )
-            : null;
+    Widget? engagement({Widget? shareButton}) => shareButton != null ||
+            onReaction != null ||
+            onCommentPressed != null ||
+            onViewComments != null
+        ? _BingoStoryEngagementBar(
+            shareButton: shareButton,
+            reactionReference: reactionReference,
+            selectedReaction: selectedReaction,
+            reactionEnabled: !reactionPending,
+            onReaction: onReaction,
+            commentEnabled: !commentPending,
+            onCommentPressed: onCommentPressed,
+            commentFeedback: commentFeedback,
+            commentFeedbackIsError: commentFeedbackIsError,
+            commentStatus: commentStatus,
+            onViewComments: onViewComments,
+            commentCount: commentCount,
+            commentPreview: commentPreview,
+          )
+        : null;
     final viewer = StoryViewerShell(
       frameKey: const ValueKey('bingo-status-frame'),
       keyPrefix: 'bingo',
+      background:
+          BingoStoryBottomGlow(backgroundColor: theme.primaryBackground),
       title: localized('bingo_story_label', 'Bingo'),
       avatar: Container(
         padding: EdgeInsets.all(theme.designToken.spacing.xs),
@@ -152,18 +163,18 @@ class BingoStatusFrame extends StatelessWidget {
       navigationEnabled: navigationEnabled,
       navigationAboveChild: true,
       foregroundChild: shareable
-          ? _BingoStoryBody(
-              headerHeight: publishedAt != null
-                  ? max(
-                      kMinInteractiveDimension,
-                      MediaQuery.textScalerOf(context)
-                          .scale(kMinInteractiveDimension))
-                  : onClose != null
-                      ? kMinInteractiveDimension
-                      : 0,
-              engagement: engagement,
-              child: child,
-            )
+          ? content.withLayout((poster, shareButton) => _BingoStoryBody(
+                headerHeight: publishedAt != null
+                    ? max(
+                        kMinInteractiveDimension,
+                        MediaQuery.textScalerOf(context)
+                            .scale(kMinInteractiveDimension))
+                    : onClose != null
+                        ? kMinInteractiveDimension
+                        : 0,
+                footer: engagement(shareButton: shareButton)!,
+                poster: poster,
+              ))
           : null,
       showHeader: publishedAt != null,
       showClose: onClose != null,
@@ -175,7 +186,7 @@ class BingoStatusFrame extends StatelessWidget {
       previousLabel: localized('bingo_story_previous', 'Previous Bingo'),
       nextLabel: localized('bingo_story_next', 'Next Bingo'),
       closeLabel: localized('story_close', 'Close'),
-      bottomOverlay: shareable ? null : engagement,
+      bottomOverlay: shareable ? null : engagement(),
       child: shareable
           ? const SizedBox.shrink()
           : present(child, key: const ValueKey('bingo-status-content-area')),
@@ -184,42 +195,46 @@ class BingoStatusFrame extends StatelessWidget {
   }
 }
 
-/// Keeps the share button with its poster and the comment controls below it.
+/// The artwork uses the free space above the bottom action group.
 class _BingoStoryBody extends StatelessWidget {
   const _BingoStoryBody({
     required this.headerHeight,
-    required this.engagement,
-    required this.child,
+    required this.footer,
+    required this.poster,
   });
 
   final double headerHeight;
-  final Widget? engagement;
-  final Widget child;
+  final Widget footer;
+  final Widget poster;
 
   @override
   Widget build(BuildContext context) {
     final spacing = FlutterFlowTheme.of(context).designToken.spacing;
     return SafeArea(
-      child: LayoutBuilder(builder: (context, viewport) {
-        return Column(children: [
-          if (headerHeight > 0) SizedBox(height: spacing.md * 2 + headerHeight),
-          Expanded(child: child),
-          if (engagement != null)
+      child: Column(children: [
+        if (headerHeight > 0) SizedBox(height: spacing.md * 2 + headerHeight),
+        Expanded(child: LayoutBuilder(builder: (context, viewport) {
+          return Column(children: [
+            Expanded(
+                child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: spacing.md),
+              child: Center(child: poster),
+            )),
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: viewport.maxHeight * .36),
-              child: SingleChildScrollView(reverse: true, child: engagement),
+              constraints: BoxConstraints(maxHeight: viewport.maxHeight * .60),
+              child: SingleChildScrollView(reverse: true, child: footer),
             ),
-        ]);
-      }),
+          ]);
+        })),
+      ]),
     );
   }
 }
 
 class _BingoStoryEngagementBar extends StatelessWidget {
   const _BingoStoryEngagementBar({
+    this.shareButton,
     required this.reactionReference,
-    this.onMenuOpened,
-    this.onMenuClosed,
     required this.selectedReaction,
     required this.reactionEnabled,
     required this.onReaction,
@@ -233,9 +248,8 @@ class _BingoStoryEngagementBar extends StatelessWidget {
     required this.commentPreview,
   });
 
+  final Widget? shareButton;
   final DocumentReference? reactionReference;
-  final VoidCallback? onMenuOpened;
-  final VoidCallback? onMenuClosed;
   final BingoReaction? selectedReaction;
   final bool reactionEnabled;
   final ValueChanged<BingoReaction>? onReaction;
@@ -254,13 +268,9 @@ class _BingoStoryEngagementBar extends StatelessWidget {
     final tokens = theme.designToken;
     final localizations = FFLocalizations.of(context);
     final feedbackColor = commentFeedbackIsError ? theme.error : theme.success;
-    final engagementButtonColor =
-        theme.secondaryBackground.withValues(alpha: 0.48);
-    final engagementButtonHoverColor =
-        theme.secondaryBackground.withValues(alpha: 0.72);
     final commentAction = onCommentPressed ?? onViewComments;
     final adminInteractionAction = onViewComments ?? commentAction;
-    final commentHint = localizations.getText('bingo_story_comment_hint');
+    final commentHint = localizations.getText('bingo_comment_short');
 
     return SafeArea(
       child: Align(
@@ -278,7 +288,7 @@ class _BingoStoryEngagementBar extends StatelessWidget {
               end: AlignmentDirectional.bottomCenter,
               colors: [
                 theme.primaryBackground.withValues(alpha: 0.0),
-                theme.primaryBackground.withValues(alpha: 0.92),
+                theme.primaryBackground.withValues(alpha: 0.35),
               ],
             ),
           ),
@@ -375,73 +385,62 @@ class _BingoStoryEngagementBar extends StatelessWidget {
                 ),
                 SizedBox(height: tokens.spacing.xs),
               ],
-              Row(
-                key: const ValueKey('bingo-story-engagement-bar'),
-                children: [
-                  if (commentAction != null) ...[
-                    Expanded(
-                      child: Semantics(
-                        label: commentHint,
-                        button: true,
-                        enabled: commentEnabled,
-                        child: SizedBox(
-                          key: const ValueKey('bingo-story-comments-open'),
-                          height: 48.0,
-                          child: Material(
-                            color: engagementButtonColor,
-                            borderRadius: BorderRadius.circular(
-                              tokens.radius.full,
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              key: const ValueKey('bingo-story-comment-open'),
-                              onTap: commentEnabled ? commentAction : null,
-                              hoverColor: engagementButtonHoverColor,
-                              child: Padding(
-                                padding: EdgeInsetsDirectional.symmetric(
-                                  horizontal: tokens.spacing.md,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.add_comment_outlined,
-                                      color: theme.secondaryText,
-                                      size: 20.0,
-                                    ),
-                                    SizedBox(width: tokens.spacing.sm),
-                                    Expanded(
-                                      child: Text(
-                                        commentHint,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.labelLarge.copyWith(
-                                          color: theme.primaryText,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
+              if (shareButton != null) ...[
+                shareButton!,
+                if (onReaction != null || commentAction != null)
+                  SizedBox(height: tokens.spacing.sm),
+              ],
+              if (onReaction != null)
+                BingoReactionButton(
+                  key: const ValueKey('bingo-story-reactions'),
+                  inline: true,
+                  reference: reactionReference,
+                  selectedReaction: selectedReaction,
+                  enabled: reactionEnabled,
+                  onReaction: onReaction!,
+                ),
+              if (commentAction != null) ...[
+                if (onReaction != null) SizedBox(height: tokens.spacing.sm),
+                Material(
+                  key: const ValueKey('bingo-story-comments-open'),
+                  color: theme.primaryBackground,
+                  borderRadius: BorderRadius.circular(tokens.radius.full),
+                  clipBehavior: Clip.antiAlias,
+                  child: Ink(
+                    decoration: BoxDecoration(
+                      gradient: tokens.vip.felt,
+                      borderRadius: BorderRadius.circular(tokens.radius.full),
+                      border: Border.all(color: tokens.vip.illustrationBorder),
+                    ),
+                    child: InkWell(
+                      key: const ValueKey('bingo-story-comment-open'),
+                      onTap: commentEnabled ? commentAction : null,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                            minHeight: kMinInteractiveDimension),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: tokens.spacing.md,
+                              vertical: tokens.spacing.sm),
+                          child: Row(children: [
+                            Icon(Icons.chat_bubble_outline_rounded,
+                                size: 20, color: tokens.home.amethystGlow),
+                            SizedBox(width: tokens.spacing.sm),
+                            Expanded(
+                                child: Text(commentHint,
+                                    style: theme.labelLarge.copyWith(
+                                        color: commentEnabled
+                                            ? theme.primaryText
+                                            : theme.secondaryText))),
+                            Icon(Icons.chevron_right_rounded,
+                                size: 20, color: tokens.home.amethystGlow),
+                          ]),
                         ),
                       ),
                     ),
-                    if (onReaction != null) SizedBox(width: tokens.spacing.sm),
-                  ],
-                  if (onReaction != null)
-                    BingoReactionButton(
-                      key: const ValueKey('bingo-story-reactions'),
-                      reference: reactionReference,
-                      selectedReaction: selectedReaction,
-                      enabled: reactionEnabled,
-                      onReaction: onReaction!,
-                      onMenuOpened: onMenuOpened,
-                      onMenuClosed: onMenuClosed,
-                    ),
-                ],
-              ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -671,11 +670,13 @@ class _BingoStatusDialogBody extends StatefulWidget {
   const _BingoStatusDialogBody({
     required this.stories,
     required this.storyDuration,
+    required this.reactionUpdater,
     this.commentSubmitter,
   });
 
   final List<BingoStatusItem> stories;
   final Duration storyDuration;
+  final BingoReactionUpdater reactionUpdater;
   final BingoCommentSubmitter? commentSubmitter;
 
   @override
@@ -784,6 +785,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
     if (_lifecyclePaused ||
         _accessibilityPaused ||
         _commentSheetOpen ||
+        _reactionPending ||
         _sharing) {
       _progressController.value = 0.0;
       return;
@@ -799,6 +801,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
         !_lifecyclePaused &&
         !_accessibilityPaused &&
         !_commentSheetOpen &&
+        !_reactionPending &&
         !_commentPending) {
       _progressController.forward();
     }
@@ -936,11 +939,13 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
       return;
     }
 
+    final pageIndex = _pageIndex;
     final storyIndex = _publicationIndex;
     final story = widget.stories[storyIndex];
+    _pauseProgress();
     setState(() => _reactionPending = true);
     try {
-      final update = await toggleBingoReaction(
+      final update = await widget.reactionUpdater(
         bingo: story.toBingoStruct(
           reaction: _selectedReactions[storyIndex],
           reactionReference: _reactionReferences[storyIndex],
@@ -953,6 +958,19 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
           _selectedReactions[storyIndex] = update.reaction;
           _reactionReferences[storyIndex] = update.reference;
         });
+        final selected = update.reaction;
+        if (selected != null &&
+            _pageIndex == pageIndex &&
+            !_sharing &&
+            ModalRoute.of(context)?.isCurrent == true) {
+          await showDialog<void>(
+            context: context,
+            builder: (_) => BingoReactionDialog(
+              reaction: selected,
+              result: _pages[pageIndex].result,
+            ),
+          );
+        }
       }
     } catch (_) {
       if (mounted) {
@@ -968,6 +986,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
     } finally {
       if (mounted) {
         setState(() => _reactionPending = false);
+        _resumeProgress();
       }
     }
   }
@@ -1078,6 +1097,7 @@ Future<T?> showBingoDialog<T>({
   List<BingoStatusItem>? stories,
   Duration storyDuration = bingoStatusDuration,
   BingoCommentSubmitter? commentSubmitter,
+  BingoReactionUpdater reactionUpdater = toggleBingoReaction,
 }) {
   final currentBingo = FFAppState().bingo;
   final statusItems = content != null
@@ -1113,6 +1133,7 @@ Future<T?> showBingoDialog<T>({
               stories: statusItems,
               storyDuration: storyDuration,
               commentSubmitter: commentSubmitter,
+              reactionUpdater: reactionUpdater,
             ),
           ),
         ),

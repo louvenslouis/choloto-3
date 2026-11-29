@@ -3,6 +3,16 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import 'package:flutter/material.dart';
 
+Future<void> showTipSheet(BuildContext context) => showModalBottomSheet<void>(
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      context: context,
+      builder: (context) => SingleChildScrollView(
+        padding: MediaQuery.viewInsetsOf(context),
+        child: const DonWidget(),
+      ),
+    );
+
 /// Bottom sheet that displays the CHOLOTO MonCash tip information.
 class DonWidget extends StatelessWidget {
   const DonWidget({super.key});

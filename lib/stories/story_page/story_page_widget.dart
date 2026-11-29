@@ -1,3 +1,4 @@
+import '/autres/bingo/bingo/bingo_ball_backdrop.dart';
 import '/autres/bingo/bingo/bingo_shareable_story.dart';
 import '/autres/bingo/bingo/bingo_status_pages.dart';
 import '/autres/bingo/bingo/bingo_screen_confetti.dart';
@@ -265,12 +266,18 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
                   if (next < 0 || next >= storyCount) return;
                   _goToPage(next);
                 },
-                child: BingoShareableStory(
-                  key: Key('story_bingo_${index}_of_$storyCount'),
-                  result: result,
-                  navigationBehind: true,
-                  active: active,
-                ),
+                child: Stack(fit: StackFit.expand, children: [
+                  BingoStoryBottomGlow(
+                    backgroundColor:
+                        FlutterFlowTheme.of(context).secondaryBackground,
+                  ),
+                  BingoShareableStory(
+                    key: Key('story_bingo_${index}_of_$storyCount'),
+                    result: result,
+                    navigationBehind: true,
+                    active: active,
+                  ),
+                ]),
               ));
     }
     if (story.hasYoutubeLinks()) {

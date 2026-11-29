@@ -166,15 +166,15 @@ class HomeStoryCover extends StatelessWidget {
   const HomeStoryCover({
     super.key,
     required this.id,
-    required this.label,
-    required this.asset,
+    this.label,
+    required this.illustration,
     this.backgroundGradient,
     this.thumbnailUrl = '',
   });
 
   final String id;
-  final String label;
-  final String asset;
+  final String? label;
+  final Widget illustration;
   final Gradient? backgroundGradient;
   final String thumbnailUrl;
 
@@ -186,10 +186,11 @@ class HomeStoryCover extends StatelessWidget {
       decoration:
           BoxDecoration(gradient: backgroundGradient ?? tokens.home.hero),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(tokens.spacing.sm, tokens.spacing.xs,
-            tokens.spacing.sm, tokens.spacing.md),
-        child:
-            Image.asset(asset, fit: BoxFit.contain, excludeFromSemantics: true),
+        padding: label == null
+            ? EdgeInsets.all(tokens.spacing.xs)
+            : EdgeInsets.fromLTRB(tokens.spacing.sm, tokens.spacing.xs,
+                tokens.spacing.sm, tokens.spacing.md),
+        child: illustration,
       ),
     );
     return Stack(
@@ -206,31 +207,32 @@ class HomeStoryCover extends StatelessWidget {
             placeholder: (context, _) => artwork,
             errorWidget: (context, _, __) => artwork,
           ),
-        Align(
-          alignment: Alignment.bottomCenter,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-                tokens.spacing.sm, 0, tokens.spacing.sm, tokens.spacing.sm),
-            child: DecoratedBox(
-              key: ValueKey('$id-caption'),
-              decoration: BoxDecoration(
-                color: theme.onPrimary.withValues(alpha: .85),
-                borderRadius: BorderRadius.circular(tokens.radius.full),
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: tokens.spacing.xs),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(label,
-                      key: ValueKey('$id-label'),
-                      style: theme.labelSmall.override(
-                          color: theme.onDecorative,
-                          fontWeight: FontWeight.w700)),
+        if (label != null)
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  tokens.spacing.sm, 0, tokens.spacing.sm, tokens.spacing.sm),
+              child: DecoratedBox(
+                key: ValueKey('$id-caption'),
+                decoration: BoxDecoration(
+                  color: theme.onPrimary.withValues(alpha: .85),
+                  borderRadius: BorderRadius.circular(tokens.radius.full),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: tokens.spacing.xs),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(label!,
+                        key: ValueKey('$id-label'),
+                        style: theme.labelSmall.override(
+                            color: theme.onDecorative,
+                            fontWeight: FontWeight.w700)),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
   }

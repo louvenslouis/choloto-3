@@ -39,7 +39,8 @@ class YoutubeStoryButton extends StatelessWidget {
       child: HomeStoryCover(
         id: 'youtube-story',
         label: strings.getText('youtube_story_label'),
-        asset: 'assets/images/home/video_play_3d_v2.png',
+        illustration: Image.asset('assets/images/home/video_play_3d_v2.png',
+            fit: BoxFit.contain, excludeFromSemantics: true),
         thumbnailUrl: video.thumbnail,
       ),
     );

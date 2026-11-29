@@ -35,19 +35,28 @@ class VipFloatingActions extends StatelessWidget {
         ),
         SizedBox(width: spacing.sm),
         Flexible(
-          child: _VipFab(
-            key: const ValueKey('vip-tip-button'),
-            label: strings.getVariableText(
-                frText: 'Pourboire', enText: 'Tip', crText: 'Poubwa'),
-            jewel: FFVipJewel.amber,
-            asset: 'assets/images/vip_tip_cup.png',
-            fallback: Icons.local_cafe_outlined,
-            onPressed: onTip,
-          ),
+          child: VipTipButton(
+              key: const ValueKey('vip-tip-button'), onPressed: onTip),
         ),
       ],
     );
   }
+}
+
+class VipTipButton extends StatelessWidget {
+  const VipTipButton({super.key, required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => _VipFab(
+        label: FFLocalizations.of(context).getVariableText(
+            frText: 'Pourboire', enText: 'Tip', crText: 'Poubwa'),
+        jewel: FFVipJewel.amber,
+        asset: 'assets/images/vip_tip_cup.png',
+        fallback: Icons.local_cafe_outlined,
+        onPressed: onPressed,
+      );
 }
 
 class _VipFab extends StatelessWidget {

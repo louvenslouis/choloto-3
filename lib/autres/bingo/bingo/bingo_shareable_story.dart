@@ -11,6 +11,7 @@ import '/croix/croix_share_platform.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
 import 'bingo_ball_backdrop.dart';
+import 'bingo_story_action.dart';
 import 'bingo_widget.dart';
 
 class BingoShareableStory extends StatefulWidget {
@@ -18,14 +19,30 @@ class BingoShareableStory extends StatefulWidget {
     super.key,
     required this.result,
     this.active = true,
+    this.showWinBanner = false,
     this.navigationBehind = false,
     this.onSharingChanged,
+    this.layoutBuilder,
   });
 
   final DataStackStruct? result;
   final bool active;
+  final bool showWinBanner;
   final bool navigationBehind;
   final ValueChanged<bool>? onSharingChanged;
+
+  final Widget Function(Widget poster, Widget shareButton)? layoutBuilder;
+
+  BingoShareableStory withLayout(Widget Function(Widget, Widget) builder) =>
+      BingoShareableStory(
+        key: key,
+        result: result,
+        active: active,
+        showWinBanner: showWinBanner,
+        navigationBehind: navigationBehind,
+        onSharingChanged: onSharingChanged,
+        layoutBuilder: builder,
+      );
 
   @override
   State<BingoShareableStory> createState() => _BingoShareableStoryState();
@@ -147,6 +164,7 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
     // Compare values as historical results can be edited in place.
     final signature = (
       bounds.biggest,
+      widget.showWinBanner,
       FFLocalizations.of(context).languageCode,
       MediaQuery.textScalerOf(context),
       result?.boul,
@@ -155,27 +173,65 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
       result?.valeur,
     );
     _setSignature(_visible ? signature : null);
+    final theme = FlutterFlowTheme.of(context);
+    final tokens = theme.designToken;
+    final artwork = Stack(fit: StackFit.expand, children: [
+      const BingoBallBackdrop(animation: AlwaysStoppedAnimation(0)),
+      if (result != null) BingoStoryResultTicket(entry: result),
+    ]);
+    final corners = BorderRadius.circular(tokens.radius.lg);
+    if (widget.showWinBanner) {
+      // Share the same static banner and ticket that the winner previews.
+      return RepaintBoundary(
+        key: _posterKey,
+        child: ClipRRect(
+            borderRadius: corners,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(gradient: tokens.home.membership),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: tokens.spacing.md,
+                        vertical: tokens.spacing.sm),
+                    child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.emoji_events_rounded,
+                              color: theme.onPrimary, size: 22),
+                          SizedBox(width: tokens.spacing.sm),
+                          Flexible(
+                              child: Text(
+                                  FFLocalizations.of(context)
+                                      .getText('bingo_poster_won'),
+                                  textAlign: TextAlign.center,
+                                  style: tokens.vip.typography
+                                      .heading(18)
+                                      .copyWith(color: theme.onPrimary))),
+                        ]),
+                  ),
+                ),
+                AspectRatio(aspectRatio: 1, child: artwork),
+              ],
+            )),
+      );
+    }
     return Stack(fit: StackFit.expand, children: [
       if (_visible && _jpeg == null && (_preparation != null || _sharing))
         ExcludeSemantics(
           child: IgnorePointer(
             child: RepaintBoundary(
               key: _posterKey,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(
-                    FlutterFlowTheme.of(context).designToken.radius.lg),
-                child: Stack(fit: StackFit.expand, children: [
-                  const BingoBallBackdrop(animation: AlwaysStoppedAnimation(0)),
-                  if (result != null) BingoStoryResultTicket(entry: result),
-                ]),
-              ),
+              child: ClipRRect(borderRadius: corners, child: artwork),
             ),
           ),
         ),
       BingoWidget(
         embedded: true,
         result: result,
-        active: widget.active && !_sharing,
+        active: _visible && !_sharing,
         navigationBehind: widget.navigationBehind,
       ),
     ]);
@@ -183,38 +239,45 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
 
   @override
   Widget build(BuildContext context) {
+    final card = LayoutBuilder(builder: _buildCard);
+    final poster = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 400),
+      child: widget.showWinBanner
+          ? card
+          : AspectRatio(aspectRatio: 1, child: card),
+    );
+    final shareButton = Focus(
+      canRequestFocus: false,
+      onFocusChange: (focused) {
+        if (focused) _prepareForShare();
+      },
+      child: MouseRegion(
+        onEnter: (_) => _prepareForShare(),
+        child: Listener(
+          onPointerDown: (_) => _prepareForShare(),
+          child: Tooltip(
+            message: FFLocalizations.of(context).getText('bingo_share_title'),
+            child: Builder(
+                builder: (anchor) => BingoStoryAction(
+                      key: const ValueKey('bingo-story-share'),
+                      icon: Icons.ios_share_rounded,
+                      label: FFLocalizations.of(context)
+                          .getText('croix_share_image'),
+                      onPressed: () => _share(anchor),
+                    )),
+          ),
+        ),
+      ),
+    );
+    final layout = widget.layoutBuilder;
+    if (layout != null) return layout(poster, shareButton);
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Flexible(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400, maxHeight: 400),
-              child: AspectRatio(
-                aspectRatio: 1,
-                child: LayoutBuilder(builder: _buildCard),
-              ),
-            ),
-          ),
+          Flexible(child: poster),
           SizedBox(height: FlutterFlowTheme.of(context).designToken.spacing.sm),
-          Focus(
-            canRequestFocus: false,
-            onFocusChange: (focused) {
-              if (focused) _prepareForShare();
-            },
-            child: MouseRegion(
-              onEnter: (_) => _prepareForShare(),
-              child: Listener(
-                onPointerDown: (_) => _prepareForShare(),
-                child: PosterShareButton(
-                  key: const ValueKey('bingo-story-share'),
-                  tooltip:
-                      FFLocalizations.of(context).getText('bingo_share_title'),
-                  onPressed: _share,
-                ),
-              ),
-            ),
-          ),
+          shareButton,
         ]),
       ),
     );

@@ -414,6 +414,13 @@ void main() {
       const Size.square(72.0),
     );
     final coverGradient = DarkModeTheme().designToken.home.vipAmethyst;
+    for (final letter in 'bingo'.split('')) {
+      final ball =
+          find.image(AssetImage('assets/images/bingo/story_ball_$letter.webp'));
+      final position = tester.getCenter(ball);
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(tester.getCenter(ball), position);
+    }
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('bingo-story-circle')),
@@ -426,7 +433,7 @@ void main() {
     );
     expect(find.byKey(const ValueKey('bingo-story-count')), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
-    expect(find.byKey(const ValueKey('bingo-story-label')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bingo-story-label')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -619,21 +626,13 @@ void main() {
             find.text(
               FFLocalizations(locale).getText('bingo_story_label'),
             ),
-            findsOneWidget,
+            findsNothing,
           );
           final circleRect = tester.getRect(
             find.byKey(const ValueKey('bingo-story-circle')),
           );
-          final labelFinder = find.byKey(const ValueKey('bingo-story-label'));
-          final labelRect = tester.getRect(labelFinder);
-          final label = tester.widget<Text>(labelFinder);
-
-          expect(circleRect.contains(labelRect.center), isTrue);
-          expect(label.style?.fontWeight, FontWeight.w700);
-          final caption =
-              tester.getRect(find.byKey(const ValueKey('bingo-story-caption')));
-          expect(caption.center.dy, greaterThan(circleRect.center.dy));
-          expect(circleRect.bottom - caption.bottom, greaterThanOrEqualTo(8));
+          expect(
+              find.byKey(const ValueKey('bingo-story-caption')), findsNothing);
           expect(circleRect.size, const Size.square(72));
           expect(tester.takeException(), isNull);
         },
@@ -749,11 +748,11 @@ void main() {
             expect(publicationAge.data, isNotEmpty);
             expect(
               find.byKey(const ValueKey('bingo-story-like')),
-              findsNothing,
+              findsOneWidget,
             );
             expect(
               find.byKey(const ValueKey('bingo-story-dislike')),
-              findsNothing,
+              findsOneWidget,
             );
             expect(
               find.byKey(const ValueKey('bingo-story-comment-open')),
@@ -761,7 +760,7 @@ void main() {
             );
             expect(
               find.text(
-                FFLocalizations(locale).getText('bingo_story_comment_hint'),
+                FFLocalizations(locale).getText('bingo_comment_short'),
               ),
               findsOneWidget,
             );
@@ -828,30 +827,24 @@ void main() {
             final commentActionRect = tester.getRect(
               find.byKey(const ValueKey('bingo-story-comment-open')),
             );
-            expect(reactionRect.center.dx, greaterThan(180.0));
-            expect(reactionRect.center.dy, greaterThan(400.0));
-            expect(
-              (reactionRect.center.dy - commentActionRect.center.dy).abs(),
-              lessThan(1.0),
-            );
-
-            expect(find.byIcon(Icons.thumbs_up_down_outlined), findsOneWidget);
-            expect(find.text('0'), findsOneWidget);
-            await tester
-                .tap(find.byKey(const ValueKey('bingo-story-reactions')));
-            await tester.pumpAndSettle();
+            expect(reactionRect.bottom, lessThan(commentActionRect.top));
             final like = find.byKey(const ValueKey('bingo-story-like'));
             final dislike = find.byKey(const ValueKey('bingo-story-dislike'));
-            expect(like, findsOneWidget);
-            expect(dislike, findsOneWidget);
-            expect(tester.getRect(like).bottom,
-                lessThanOrEqualTo(tester.getRect(dislike).top));
+            expect(tester.getSize(like), tester.getSize(dislike));
+            expect(tester.getSize(like).height,
+                greaterThanOrEqualTo(kMinInteractiveDimension));
+            expect(tester.getRect(like).right,
+                lessThan(tester.getRect(dislike).left));
             expect(
-                find.text(FFLocalizations(locale).getText('bingo_story_like')),
+                find.descendant(
+                    of: like, matching: find.byIcon(Icons.check_rounded)),
+                findsOneWidget);
+            expect(
+                find.text(FFLocalizations(locale).getText('bingo_won_short')),
                 findsOneWidget);
             expect(
                 find.text(
-                    FFLocalizations(locale).getText('bingo_story_dislike')),
+                    FFLocalizations(locale).getText('bingo_missed_short')),
                 findsOneWidget);
             expect(tappedReaction, isNull);
             expect(tester.takeException(), isNull);

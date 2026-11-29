@@ -420,6 +420,11 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       for (final language in FFLocalizations.languages())
         language: 'app.choloto.com',
     },
+    'bingo_poster_won': {
+      'fr': "J'ai gagné au Loto!",
+      'en': 'I won the lottery!',
+      'cr': 'Mwen genyen nan loto!',
+    },
     'bingo_poster_slogan': {
       for (final language in FFLocalizations.languages())
         language: 'DÒMI PÒV, LEVE RICH!',
@@ -1814,6 +1819,31 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'fr': 'Réactions',
       'en': 'Reactions',
       'cr': 'Reyaksyon',
+    },
+    'bingo_won_popup': {
+      'fr': 'Félicitations !',
+      'en': 'Congratulations!',
+      'cr': 'Felisitasyon!',
+    },
+    'bingo_missed_popup': {
+      'fr': 'Une prochaine fois !',
+      'en': 'Maybe next time!',
+      'cr': 'Yon lòt fwa!',
+    },
+    'bingo_won_short': {
+      'fr': 'J’ai gagné',
+      'en': 'I won',
+      'cr': 'M genyen',
+    },
+    'bingo_missed_short': {
+      'fr': 'Pas joué',
+      'en': 'Didn’t play',
+      'cr': 'M pa t jwe',
+    },
+    'bingo_comment_short': {
+      'fr': 'Commenter…',
+      'en': 'Comment…',
+      'cr': 'Kòmante…',
     },
     'bingo_story_like': {
       'fr': 'J’ai joué et j’ai gagné',

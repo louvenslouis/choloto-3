@@ -8,11 +8,14 @@ import 'package:choloto/autres/bingo/bingo/bingo_ball_backdrop.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_dialog.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_screen_confetti.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_reaction_service.dart';
+import 'package:choloto/autres/bingo/bingo/bingo_reaction_dialog.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_shareable_story.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_widget.dart';
 import 'package:choloto/autres/bingo/stackbingo/bingo_story_result_ticket.dart';
 import 'package:choloto/backend/schema/structs/index.dart';
 import 'package:choloto/backend/schema/bingo_record.dart';
+import 'package:choloto/components/don_widget.dart';
+import 'package:choloto/components/vip_floating_actions.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:choloto/stories/story_page/story_page_widget.dart';
@@ -64,7 +67,8 @@ class _BingoShareSheet extends SharePlatform {
 }
 
 Future<void> _openShareStory(WidgetTester tester, List<String> numbers,
-    {required Size size}) async {
+    {required Size size,
+    BingoReactionUpdater reactionUpdater = toggleBingoReaction}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -87,20 +91,22 @@ Future<void> _openShareStory(WidgetTester tester, List<String> numbers,
       home: Scaffold(
           body: Builder(
               builder: (context) => TextButton(
-                    onPressed: () =>
-                        showBingoDialog<void>(context: context, stories: [
-                      BingoStatusItem(
-                        publishedAt: DateTime(2026, 11, 29),
-                        dataStack: [
-                          for (final number in numbers)
-                            DataStackStruct(
-                                boul: number,
-                                valeur: 'LOTO',
-                                tirage: 'FLORIDA',
-                                periode: 'Soir'),
-                        ],
-                      ),
-                    ]),
+                    onPressed: () => showBingoDialog<void>(
+                        context: context,
+                        reactionUpdater: reactionUpdater,
+                        stories: [
+                          BingoStatusItem(
+                            publishedAt: DateTime(2026, 11, 29),
+                            dataStack: [
+                              for (final number in numbers)
+                                DataStackStruct(
+                                    boul: number,
+                                    valeur: 'LOTO',
+                                    tirage: 'FLORIDA',
+                                    periode: 'Soir'),
+                            ],
+                          ),
+                        ]),
                     child: const Text('Open'),
                   ))),
     ),
@@ -616,6 +622,154 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+      'confirmed reactions open a shareable popup for the current ticket',
+      (tester) async {
+    final platform = SharePlatform.instance;
+    final sheet = _BingoShareSheet();
+    SharePlatform.instance = sheet;
+    addTearDown(() => SharePlatform.instance = platform);
+    BingoReaction? saved;
+    var fail = false;
+    await _openShareStory(tester, ['11', '88'], size: const Size(320, 568),
+        reactionUpdater: (
+            {required bingo,
+            required requestedReaction,
+            required updateCurrentState}) async {
+      if (fail) throw StateError('write failed');
+      saved = saved == requestedReaction ? null : requestedReaction;
+      return BingoReactionUpdate(reaction: saved, reference: null);
+    });
+    final poster = tester.getRect(find.byType(BingoBallBackdrop));
+    await tester.tapAt(Offset(poster.right - 24, poster.center.dy));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final popup = find.byType(BingoReactionDialog);
+    Future<void> react(bool won) async {
+      await tester.tap(find
+          .byKey(ValueKey(won ? 'bingo-story-like' : 'bingo-story-dislike')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+
+    for (final won in [true, false]) {
+      await react(won);
+      expect(popup, findsOneWidget);
+      expect(
+          find.descendant(
+              of: popup,
+              matching:
+                  find.text(won ? 'Félicitations !' : 'Une prochaine fois !')),
+          findsOneWidget);
+      expect(
+          tester
+              .widget<BingoStoryResultTicket>(find.descendant(
+                  of: popup, matching: find.byType(BingoStoryResultTicket)))
+              .entry
+              .boul,
+          '88');
+      await tester.pump(const Duration(seconds: 18));
+      expect(popup, findsOneWidget);
+      await tester.runAsync(() async {
+        final context = tester.element(popup);
+        await BingoBallBackdrop.preload(context);
+        if (!context.mounted) return;
+        await Future.wait([
+          precacheImage(
+              const AssetImage('assets/images/bingo/story_ticket.webp'),
+              context),
+          if (won)
+            precacheImage(
+                const AssetImage('assets/images/vip_tip_cup.png'), context),
+        ]);
+      });
+      await tester.pump();
+      if (exportDirectory.isNotEmpty) {
+        final boundary = tester
+            .element(popup)
+            .findAncestorRenderObjectOfType<RenderRepaintBoundary>()!;
+        await tester.runAsync(() async {
+          final img = await boundary.toImage(pixelRatio: 2);
+          final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+          img.dispose();
+          final file =
+              File('$exportDirectory/popup-${won ? 'gain' : 'manque'}.png');
+          await file.parent.create(recursive: true);
+          await file.writeAsBytes(bytes!.buffer.asUint8List());
+        });
+      }
+      final tip =
+          find.descendant(of: popup, matching: find.byType(VipTipButton));
+      expect(tip, won ? findsOneWidget : findsNothing);
+      final winBanner = find.descendant(
+          of: popup, matching: find.text("J'ai gagné au Loto!"));
+      expect(winBanner, won ? findsOneWidget : findsNothing);
+      if (won) {
+        await tester.ensureVisible(tip);
+        await tester.tap(tip);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byType(DonWidget), findsOneWidget);
+        expect(find.text('Pourboire avec MonCash'), findsOneWidget);
+        await tester.tap(find.descendant(
+            of: find.byType(DonWidget),
+            matching: find.byIcon(Icons.close_outlined)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(popup, findsOneWidget);
+      }
+      final count = sheet.posters.length;
+      await tester.tap(find.descendant(
+          of: popup,
+          matching: find.byKey(const ValueKey('bingo-story-share'))));
+      for (var i = 0; i < 150 && sheet.posters.length == count; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 15)));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(sheet.posters, hasLength(count + 1));
+      final jpeg = image.decodeJpg(sheet.posters.last)!;
+      // Sample the top strip inside the card, away from its text and corners.
+      final band = jpeg.getPixel(
+          (jpeg.width * .15).round(), (jpeg.width * .035).round());
+      expect(band.r > band.b + 25 && band.g > band.b + 25, won);
+      if (exportDirectory.isNotEmpty) {
+        await tester.runAsync(() =>
+            File('$exportDirectory/partage-${won ? 'gain' : 'manque'}.jpg')
+                .writeAsBytes(sheet.posters.last));
+      }
+      sheet.dismiss();
+      await tester.pump();
+      await tester.tap(find.descendant(
+          of: popup,
+          matching: find.byTooltip(
+              FFLocalizations(const Locale('fr')).getText('story_close'))));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(popup, findsNothing);
+      expect(
+          tester
+              .widget<BingoStoryResultTicket>(
+                  find.byType(BingoStoryResultTicket))
+              .entry
+              .boul,
+          '88');
+    }
+    await react(false);
+    expect(saved, isNull);
+    expect(popup, findsNothing);
+    fail = true;
+    await react(true);
+    expect(popup, findsNothing);
+    expect(find.text('Impossible d’enregistrer votre réaction pour le moment.'),
+        findsOneWidget);
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(BingoStatusFrame), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('sharing exports the visible ticket and pauses story playback',
       (tester) async {
     final platform = SharePlatform.instance;
@@ -723,6 +877,8 @@ void main() {
     expect(front(), '88');
     sheet.fail();
     await tester.pump();
+    // The resumed ticker establishes its start time on the next frame.
+    await tester.pump(const Duration(milliseconds: 16));
     await tester.pump(const Duration(milliseconds: 400));
     expect(
       find.descendant(
@@ -741,6 +897,62 @@ void main() {
   for (final language in ['fr', 'en', 'cr']) {
     for (final brightness in [Brightness.dark, Brightness.light]) {
       for (final width in [320.0, 1280.0]) {
+        testWidgets('reaction popup fits $language $brightness $width',
+            (tester) async {
+          tester.view.physicalSize = Size(width, width == 320 ? 568 : 720);
+          tester.view.devicePixelRatio = 1;
+          tester.platformDispatcher.platformBrightnessTestValue = brightness;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(
+              tester.platformDispatcher.clearPlatformBrightnessTestValue);
+          final locale = Locale(language);
+          for (final reaction in BingoReaction.values) {
+            await tester.pumpWidget(MaterialApp(
+              theme: DarkModeTheme().materialTheme,
+              locale: locale,
+              supportedLocales: [locale],
+              localizationsDelegates: const [
+                FFLocalizationsDelegate(),
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+                FallbackMaterialLocalizationDelegate(),
+                FallbackCupertinoLocalizationDelegate(),
+              ],
+              home: Scaffold(
+                  body: BingoReactionDialog(
+                reaction: reaction,
+                result: DataStackStruct(boul: '88'),
+              )),
+            ));
+            await tester.pumpAndSettle();
+            expect(
+                find.text(FFLocalizations(locale).getText(
+                    reaction == BingoReaction.positive
+                        ? 'bingo_won_popup'
+                        : 'bingo_missed_popup')),
+                findsOneWidget);
+            expect(
+                find
+                    .byTooltip(FFLocalizations(locale).getText('story_close'))
+                    .hitTestable(),
+                findsOneWidget);
+            expect(
+                find.byKey(const ValueKey('bingo-story-share')).hitTestable(),
+                findsOneWidget);
+            expect(tester.takeException(), isNull);
+            if (reaction == BingoReaction.positive) {
+              final tip = find.byType(VipTipButton);
+              await tester.ensureVisible(tip);
+              expect(tip.hitTestable(), findsOneWidget);
+              expect(
+                  find.text(
+                      FFLocalizations(locale).getText('bingo_poster_won')),
+                  findsOneWidget);
+            }
+          }
+        });
         testWidgets(
             'single-ticket status navigation $language $brightness $width',
             (tester) async {
@@ -831,6 +1043,14 @@ void main() {
           await tester.pump(const Duration(milliseconds: 1300));
           final effect = find.byKey(const ValueKey('bingo-screen-confetti'));
           final button = find.byKey(const ValueKey('bingo-story-share'));
+          final frame =
+              tester.getRect(find.byKey(const ValueKey('bingo-status-frame')));
+          final blur = tester.getRect(find.descendant(
+            of: find.byType(BingoStoryBottomGlow),
+            matching: find.byType(ImageFiltered),
+          ));
+          expect(blur.bottomCenter, frame.bottomCenter);
+          expect(blur.top, greaterThan(frame.center.dy));
           expect(
               find.descendant(
                   of: button,
@@ -846,6 +1066,14 @@ void main() {
               findsOneWidget);
           final paper = tester.getRect(find.byType(BingoBallBackdrop).first);
           final action = tester.getRect(button);
+          for (final key in ['bingo-story-like', 'bingo-story-dislike']) {
+            final choice = tester.getRect(find.byKey(ValueKey(key)));
+            expect(choice.height, action.height);
+            expect(choice.top - action.bottom,
+                DarkModeTheme().designToken.spacing.sm);
+            expect(key == 'bingo-story-like' ? choice.left : choice.right,
+                key == 'bingo-story-like' ? action.left : action.right);
+          }
           expect(action.top, greaterThanOrEqualTo(paper.bottom));
           expect(action.height, greaterThanOrEqualTo(kMinInteractiveDimension));
           expect((Offset.zero & viewport).contains(action.center), isTrue);
