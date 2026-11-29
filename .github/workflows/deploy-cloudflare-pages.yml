@@ -31,7 +31,11 @@ jobs:
         run: flutter pub get
 
       - name: Build web application for Cloudflare Pages
-        run: flutter build web --release --base-href "/"
+        env:
+          CHOLOTO_CROIX_REWARDED_UNIT: ${{ vars.CHOLOTO_CROIX_REWARDED_UNIT }}
+        run: >
+          flutter build web --release --base-href "/"
+          --dart-define="CHOLOTO_CROIX_REWARDED_UNIT=$CHOLOTO_CROIX_REWARDED_UNIT"
 
       - name: Add Cloudflare Pages metadata
         run: cp web/manifest.json build/web/

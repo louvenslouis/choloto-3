@@ -109,7 +109,43 @@ export async function testPaymentRequests({admin}) {
   check(await commit(submission('legacy-request', legacy.uid, {
     amount: int(2000), currency: str('GDS'), payment_method: str('moncash'), payment_reference: str('MC-123456')
   }), legacy.token), 200, 'legacy detailed submission remains compatible');
-  check(await commit(approval('legacy-request', legacy.uid, 0, previous), admin.token), 200, 'legacy renewal');
+  const transactionId = 'proof_legacy-request';
+  const pdfPath = `payment_transactions/${transactionId}/files/receipt`;
+  const receiptMessage = (uid, messageId, create, paymentId = transactionId) => {
+    const chat = `support_conversations/${uid}`;
+    const summary = write(chat, {
+      ...(create ? {user_uid: str(uid), topic: str('subscription')} : {}),
+      status: str('open'), last_message: str('Reçu de paiement'), last_message_id: str(messageId),
+      last_sender_role: str('admin'),
+    }, {mask: !create, stamp: 'updated_at'});
+    if (create) summary.updateTransforms.push({fieldPath: 'created_at', setToServerValue: 'REQUEST_TIME'});
+    return [summary, write(`${chat}/messages/${messageId}`, {
+      text: str('Reçu de paiement'), sender_uid: str(admin.uid), sender_role: str('admin'),
+      attachment_type: str('pdf'), receipt_id: str(paymentId),
+    }, {stamp: 'created_at'})];
+  };
+  const pdfWrite = write(pdfPath, {pdf: {bytesValue: Buffer.from('%PDF-1.7').toString('base64')}});
+  const delivery = receiptMessage(legacy.uid, 'auto', true);
+  check(await http(`/support_conversations/${legacy.uid}`, admin.token), 404, 'approval reads absent chat');
+  const renewal = approval('legacy-request', legacy.uid, 0, previous);
+  check(await commit([...renewal, ...delivery], admin.token), 403, 'missing PDF rolls back renewal');
+  check(await http(`/payment_transactions/${transactionId}`, admin.token), 404, 'no partial payment');
+  check(await commit([...renewal, pdfWrite, ...delivery], admin.token), 200, 'renewal delivers PDF while opening private chat atomically');
+  for (const token of [legacy.token, admin.token]) {
+    check(await http(`/${pdfPath}`, token), 200, 'member and admin can download');
+  }
+  for (const token of [other.token, undefined]) {
+    check(await http(`/${pdfPath}`, token), 403, 'stranger and guest cannot download');
+  }
+  check(await commit([pdfWrite], admin.token), 403, 'original PDF is immutable');
+  check(await commit(receiptMessage(owner.uid, 'wrong-member', true), admin.token), 403, 'cannot deliver to wrong member');
+  check(await commit(receiptMessage(legacy.uid, 'repeat', false), legacy.token), 403, 'member cannot send admin receipt');
+  check(await commit(receiptMessage(legacy.uid, 'repeat', false), admin.token), 200, 'resend retained PDF in existing conversation');
+  const oldFile = `payment_transactions/proof_${id}/files/receipt`;
+  const oldWrites = [write(oldFile, pdfWrite.update.fields), ...receiptMessage(owner.uid, 'historical', true, `proof_${id}`)];
+  check(await commit(oldWrites, owner.token), 403, 'member cannot publish receipt for old payment');
+  check(await commit(oldWrites, admin.token), 200, 'older payment gets a PDF and message without a new payment');
+
   check(await commit(submission('rejected-request', owner.uid), owner.token), 200, 'second request');
   const rejection = reason => [write('payment_requests/rejected-request', {
     status: str('rejected'), rejection_reason: str(reason), reviewed_by: str(admin.uid)}, {mask: true, stamp: 'reviewed_at'})];

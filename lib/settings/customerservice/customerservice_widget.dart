@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '/components/page_header_app_bar.dart';
 import '/auth/firebase_auth/auth_util.dart';
@@ -126,6 +127,20 @@ class _CustomerserviceWidgetState extends State<CustomerserviceWidget> {
                 ),
           onSendAudio: (text, audio) =>
               _sendAudio(conversationId, guestWithoutAuth, text, audio),
+          saveReceipt: guestWithoutAuth
+              ? null
+              : (transactionId) async {
+                  final bytes = await _repository.loadReceipt(transactionId);
+                  if (!mounted || currentUserUid != conversationId) return;
+                  final code =
+                      transactionId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+                  await FilePicker.platform.saveFile(
+                    fileName: 'recu_choloto_CH-$code.pdf',
+                    type: FileType.custom,
+                    allowedExtensions: ['pdf'],
+                    bytes: bytes,
+                  );
+                },
           loadAudio: (messageId) => _repository.loadMessageAudio(
               conversationId: conversationId, messageId: messageId),
           loadImage: (messageId) => _repository.loadMessageImage(

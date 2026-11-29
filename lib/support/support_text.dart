@@ -12,6 +12,16 @@ String supportText(BuildContext context, String key) {
 }
 
 const _supportLabels = <String, List<String>>{
+  'downloadReceipt': [
+    'Télécharger le reçu PDF',
+    'Download PDF receipt',
+    'Telechaje resi PDF la'
+  ],
+  'receiptError': [
+    'Téléchargement impossible. Réessayez.',
+    'Unable to download the receipt. Try again.',
+    'Telechajman resi a pa mache. Eseye ankò.'
+  ],
   'botPaymentUnavailable': [
     'Ce moyen de paiement est indisponible. Contactez l’équipe pour obtenir les informations à jour.',
     'This payment method is unavailable. Contact the team for current details.',
@@ -86,9 +96,9 @@ const _supportLabels = <String, List<String>>{
     'Nou reponn anjeneral nan 24 èdtan ouvrab'
   ],
   'retention': [
-    'Les messages sont automatiquement effacés après 15 jours.',
-    'Messages are automatically deleted after 15 days.',
-    'Mesaj yo ap efase otomatikman apre 15 jou.'
+    'Sans activité, la conversation est conservée 60 jours si elle attend notre réponse. Sinon, le délai est de 15 jours.',
+    'Inactive conversations are kept for 60 days when awaiting our reply, or 15 days otherwise.',
+    'Si pa gen aktivite, nou kenbe konvèsasyon an pou 60 jou si l ap tann repons nou. Sinon, nou kenbe l pou 15 jou.'
   ],
   'sendPaymentProof': [
     'Envoyer une preuve de paiement',

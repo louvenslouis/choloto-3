@@ -51,6 +51,17 @@ class SupportMessage {
   String get senderRole => data['sender_role'] as String? ?? '';
   String get text => data['text'] as String? ?? '';
   bool get hasImage => data['attachment_type'] == 'image';
+  String? get receiptId {
+    final id = data['receipt_id'];
+    return sentByAdmin &&
+            data['attachment_type'] == 'pdf' &&
+            id is String &&
+            id.isNotEmpty &&
+            !id.contains('/')
+        ? id
+        : null;
+  }
+
   bool get hasAudio => data['attachment_type'] == 'audio';
   DateTime? get createdAt => supportDate(data['created_at']);
   bool get sentByAdmin => senderRole == 'admin';
@@ -105,6 +116,23 @@ class SupportConversationRepository {
             .toList()
           ..sort((a, b) => (a.createdAt ?? DateTime(1970))
               .compareTo(b.createdAt ?? DateTime(1970))));
+  }
+
+  Future<Uint8List> loadReceipt(String transactionId) async {
+    final snapshot = await db
+        .collection('payment_transactions')
+        .doc(transactionId)
+        .collection('files')
+        .doc('receipt')
+        .get();
+    final pdf = snapshot.data()?['pdf'];
+    if (pdf is! Blob ||
+        pdf.bytes.length < 5 ||
+        pdf.bytes.length > 900000 ||
+        String.fromCharCodes(pdf.bytes.take(5)) != '%PDF-') {
+      throw const FormatException('invalid-support-receipt');
+    }
+    return pdf.bytes;
   }
 
   Future<Uint8List> loadMessageImage({

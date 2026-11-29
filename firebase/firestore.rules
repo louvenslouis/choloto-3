@@ -254,7 +254,7 @@ service cloud.firestore {
     // administrators may correct or remove only messages sent by an admin.
     function validSupportMessage(data) {
       return data.keys().hasOnly([
-            'sender_uid', 'sender_role', 'text', 'attachment_type',
+            'sender_uid', 'sender_role', 'text', 'attachment_type', 'receipt_id',
             'created_at', 'edited_at'
           ]) &&
           data.keys().hasAll([
@@ -265,8 +265,10 @@ service cloud.firestore {
           data.sender_role in ['user', 'admin'] &&
           data.text is string && data.text.size() > 0 &&
           data.text.size() <= 1000 &&
-          (!data.keys().hasAny(['attachment_type']) ||
-            data.attachment_type in ['image', 'audio']) &&
+          ((!('receipt_id' in data) &&
+            (!('attachment_type' in data) || data.attachment_type in ['image', 'audio'])) ||
+            (data.get('attachment_type', '') == 'pdf' && data.sender_role == 'admin' &&
+              data.receipt_id is string && data.receipt_id.size() <= 1500 && data.receipt_id.matches('^[^/]+$'))) &&
           data.created_at is timestamp &&
           optionalTimestamp(data, 'edited_at');
     }
@@ -305,6 +307,10 @@ service cloud.firestore {
 
     function supportImageMatchesMessage(userId, messageId, data) {
       return !data.keys().hasAny(['attachment_type']) ||
+          (data.attachment_type == 'pdf' && isAdmin() &&
+            !getAfter(/databases/$(database)/documents/support_conversations/$(userId)).data.get('guest_access', false) &&
+            receiptBelongsTo(getAfter(/databases/$(database)/documents/payment_transactions/$(data.receipt_id)).data, userId) &&
+            existsAfter(/databases/$(database)/documents/payment_transactions/$(data.receipt_id)/files/receipt)) ||
           (data.attachment_type == 'image' &&
             validSupportImageAttachment(getAfter(
               /databases/$(database)/documents/support_conversations/$(userId)/messages/$(messageId)/attachments/image
@@ -786,6 +792,13 @@ service cloud.firestore {
             supportSummaryMatchesMessage(
               userId, request.resource.data, 'user'
             )) ||
+          (isAdmin() &&
+            validSupportConversation(request.resource.data, userId) &&
+            exists(/databases/$(database)/documents/user/$(userId)) &&
+            request.resource.data.status == 'open' &&
+            request.resource.data.created_at == request.time &&
+            supportSummaryMatchesMessage(userId, request.resource.data, 'admin') &&
+            getAfter(/databases/$(database)/documents/support_conversations/$(userId)/messages/$(request.resource.data.last_message_id)).data.attachment_type == 'pdf') ||
           (request.auth == null && validGuestSupportId(userId) &&
             validGuestSupportConversation(request.resource.data, userId) &&
             request.resource.data.status == 'open' &&
@@ -1085,7 +1098,24 @@ service cloud.firestore {
       }
     }
 
+    function receiptBelongsTo(payment, uid) {
+      return payment.get('user_uid', uid) == uid &&
+          payment.get('user_ref', /databases/$(database)/documents/user/$(uid)) ==
+              /databases/$(database)/documents/user/$(uid) &&
+          payment.keys().hasAny(['user_uid', 'user_ref']);
+    }
+
     match /payment_transactions/{document} {
+      match /files/receipt {
+        allow get: if signedIn() && (isAdmin() ||
+            receiptBelongsTo(get(/databases/$(database)/documents/payment_transactions/$(document)).data, request.auth.uid));
+        allow create: if isAdmin() &&
+            getAfter(/databases/$(database)/documents/payment_transactions/$(document)).data.get('transaction_type', 'subscription') in ['subscription', 'renewal'] &&
+            request.resource.data.keys().hasOnly(['pdf']) &&
+            request.resource.data.pdf is bytes && request.resource.data.pdf.size() > 0 &&
+            request.resource.data.pdf.size() <= 900000;
+      }
+
       allow read: if signedIn() &&
           (isAdmin() || resource.data.user_uid == request.auth.uid);
       allow create: if isAdmin() &&

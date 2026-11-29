@@ -13,11 +13,15 @@ Cette application est une application Flutter Web. Le dossier à publier est
 
 ### Déploiement manuel
 
+Pour activer la pub récompensée de la Croix, définissez la variable
+`CHOLOTO_CROIX_REWARDED_UNIT` dans le terminal avec le chemin complet de
+l’unité Web Google Ad Manager. Si elle est vide, la Croix s’ouvre directement.
 Depuis la racine du projet :
 
 ```bash
 flutter pub get
-flutter build web --release --base-href "/"
+flutter build web --release --base-href "/" \
+  --dart-define="CHOLOTO_CROIX_REWARDED_UNIT=$CHOLOTO_CROIX_REWARDED_UNIT"
 cp web/manifest.json build/web/
 ```
 
@@ -39,6 +43,9 @@ ces secrets dans GitHub :
 - `CLOUDFLARE_PAGES_PROJECT_NAME`
 
 Le token Cloudflare doit avoir les droits de déploiement Pages sur le compte.
+
+Pour la Croix, le workflow lit `CHOLOTO_CROIX_REWARDED_UNIT` dans les
+variables GitHub Actions du dépôt au moment de compiler.
 
 Cloudflare Pages héberge le frontend. L’authentification, Firestore, Storage
 et les Cloud Functions restent dans le projet Firebase `choloto-6aa5b` et

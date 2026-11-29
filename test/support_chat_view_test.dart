@@ -65,16 +65,35 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
+        String? requestedReceipt;
         await tester.pumpWidget(localizedApp(
           locale: locale,
           brightness: width == 320 ? Brightness.dark : Brightness.light,
           child: SupportChatView(
-            messages: Stream.value(const []),
+            messages: Stream.value(const [
+              SupportMessage('receipt', {
+                'sender_role': 'admin',
+                'receipt_id': 'test-payment',
+                'attachment_type': 'pdf',
+                'text': '500 GDS',
+              })
+            ]),
+            saveReceipt: (id) async {
+              requestedReceipt = id;
+            },
             onSend: (_, __) async {},
             onPaymentProof: () {},
           ),
         ));
         await tester.pumpAndSettle();
+        final download = find.text({
+          'fr': 'Télécharger le reçu PDF',
+          'en': 'Download PDF receipt',
+          'cr': 'Telechaje resi PDF la'
+        }[locale.languageCode]!);
+        await tester.tap(download);
+        await tester.pumpAndSettle();
+        expect(requestedReceipt, 'test-payment');
         expect(find.byKey(const ValueKey('support-message-field')),
             findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -197,7 +216,7 @@ void main() {
     expect(find.text('Start the conversation'), findsOneWidget);
     expect(find.byKey(const ValueKey('support-conversation-guidance')),
         findsOneWidget);
-    expect(find.text('Messages are automatically deleted after 15 days.'),
+    expect(find.textContaining('60 days when awaiting our reply, or 15 days'),
         findsOneWidget);
 
     await tester.pumpWidget(localizedApp(

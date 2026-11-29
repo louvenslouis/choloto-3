@@ -28,6 +28,7 @@ class SupportChatView extends StatefulWidget {
     required this.onSend,
     this.loadImage,
     this.loadAudio,
+    this.saveReceipt,
     this.onSendAudio,
     this.recorderFactory,
     this.pickImage,
@@ -47,6 +48,7 @@ class SupportChatView extends StatefulWidget {
   final VoidCallback? onSignIn;
   final List<String>? botPath;
   final SendSupportMessage onSend;
+  final Future<void> Function(String)? saveReceipt;
   final LoadSupportImage? loadImage;
   final Future<SupportAudio> Function(String messageId)? loadAudio;
   final Future<void> Function(String text, SupportAudio audio)? onSendAudio;
@@ -485,6 +487,7 @@ class _SupportChatViewState extends State<SupportChatView>
                           message: messages[index],
                           loadImage: widget.loadImage,
                           loadAudio: widget.loadAudio,
+                          saveReceipt: widget.saveReceipt,
                         ));
                   },
                 );
@@ -757,9 +760,13 @@ class _SupportChatViewState extends State<SupportChatView>
 
 class _MessageBubble extends StatelessWidget {
   const _MessageBubble(
-      {required this.message, required this.loadImage, this.loadAudio});
+      {required this.message,
+      required this.loadImage,
+      this.loadAudio,
+      this.saveReceipt});
 
   final SupportMessage message;
+  final Future<void> Function(String)? saveReceipt;
   final LoadSupportImage? loadImage;
   final Future<SupportAudio> Function(String messageId)? loadAudio;
 
@@ -829,6 +836,8 @@ class _MessageBubble extends StatelessWidget {
                   color: fromAdmin ? theme.primaryText : theme.onPrimary,
                 ),
               ),
+            if (message.receiptId case final id? when saveReceipt != null)
+              _ReceiptButton(key: ValueKey(id), save: () => saveReceipt!(id)),
             if (time.isNotEmpty) ...[
               SizedBox(height: tokens.spacing.xs),
               Text(
@@ -845,6 +854,49 @@ class _MessageBubble extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ReceiptButton extends StatefulWidget {
+  const _ReceiptButton({super.key, required this.save});
+  final Future<void> Function() save;
+
+  @override
+  State<_ReceiptButton> createState() => _ReceiptButtonState();
+}
+
+class _ReceiptButtonState extends State<_ReceiptButton> {
+  bool _busy = false;
+
+  Future<void> _download() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.save();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(supportText(context, 'receiptError'))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+        onPressed: _busy ? null : _download,
+        style: TextButton.styleFrom(
+          foregroundColor: FlutterFlowTheme.of(context).primary,
+          textStyle: FlutterFlowTheme.of(context).labelLarge,
+          minimumSize: const Size(48, 48),
+        ),
+        icon: _busy
+            ? const SizedBox.square(
+                dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.file_download_outlined),
+        label: Text(supportText(context, 'downloadReceipt')),
+      );
 }
 
 class _SelectedImagePreview extends StatelessWidget {
