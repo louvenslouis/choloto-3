@@ -2236,8 +2236,8 @@ expectStatus(await firestoreRequest(unauthenticatedGuestConversationPath, {metho
 expectStatus(await firestoreRequest(unauthenticatedGuestConversationPath, {token: admin.token}), 404, 'expired support conversation is gone after cleanup');
 console.log('Voice-note compatibility checks passed.');
 
-// Stories go through a callable, including public reads. Direct access could
-// expose expired posts, report records, or allow a forged like count.
+// The historical callable's private storage remains closed to direct clients.
+// New clients use a separate, explicitly scoped Firestore schema.
 const communityPath = 'communityStories/private-test';
 for (const path of [communityPath, 'communityStoryStats/private-test', 'communitySuspensions/private-test', ...['comments', 'reports', 'reactions'].map(
   collection => `${communityPath}/${collection}/private-test`,
@@ -2249,3 +2249,6 @@ for (const path of [communityPath, 'communityStoryStats/private-test', 'communit
   }
 }
 console.log('Community story private path checks passed.');
+
+const {checkCommunityDirect} = await import('./community_direct_rules.mjs');
+await checkCommunityDirect({projectId,owner,other,anonymousGuest,admin,firestoreRequest,firestoreCommit,expectStatus});

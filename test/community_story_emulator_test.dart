@@ -8,12 +8,12 @@ void main() {
   test(
     'members write while guests can read, like and report',
     () async {
-      const functionsPort =
-          int.fromEnvironment('COMMUNITY_FUNCTIONS_PORT', defaultValue: 5001);
+      const firestorePort =
+          int.fromEnvironment('COMMUNITY_FIRESTORE_PORT', defaultValue: 8080);
       const authPort =
           int.fromEnvironment('COMMUNITY_AUTH_PORT', defaultValue: 9099);
       final endpoint = Uri.parse(
-        'http://127.0.0.1:$functionsPort/demo-choloto/northamerica-northeast1/communityStories',
+        'http://127.0.0.1:$firestorePort/v1/projects/demo-choloto/databases/(default)/documents',
       );
       String? storage;
       CommunityStoryService guest() => CommunityStoryService(
@@ -41,6 +41,15 @@ void main() {
         endpoint: endpoint,
         memberToken: () async => jsonDecode(auth.body)['idToken'] as String,
       );
+
+      final fullText = '🎉' * CommunityStoryService.maxPostLength;
+      final fullComment = '🎉' * CommunityStoryService.maxCommentLength;
+      final unicodeStatus = await member.publish(fullText,
+          requestId: CommunityStoryService.newRequestId());
+      final unicodeReply = await member.comment(unicodeStatus.id, fullComment,
+          requestId: CommunityStoryService.newRequestId());
+      expect(unicodeReply.comment.text, fullComment);
+      await member.deletePost(unicodeStatus.id);
 
       final visitor = guest();
       final requestId = CommunityStoryService.newRequestId();

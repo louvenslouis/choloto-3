@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+
+part 'community_firestore.dart';
 
 class CommunityPost {
   const CommunityPost({
@@ -69,10 +72,12 @@ class CommunityStoryException implements Exception {
   const CommunityStoryException(this.code, {this.suspendedUntil});
   final DateTime? suspendedUntil;
   final String code;
+  @override
+  String toString() => 'CommunityStoryException($code)';
 }
 
 /// A guest keeps the same reactions across launches without signing into the
-/// application's Firebase session. Only the community callable sees this key.
+/// application's Firebase session. Only scoped digests are sent to Firestore.
 class CommunityGuestIdentity {
   CommunityGuestIdentity({
     Future<String?> Function()? read,
@@ -137,208 +142,198 @@ class CommunityStoryService {
     final auth = FirebaseAuth.instance;
     final user = auth.currentUser ?? await auth.authStateChanges().first;
     if (user == null) return null;
-    final token = await user.getIdToken();
-    if (token == null || token.isEmpty) {
-      throw const CommunityStoryException('unauthenticated');
-    }
-    return token;
-  }
-
-  Future<CommunityPage<CommunityPost>> list({String? cursor}) async {
-    final data = await _call('list', {if (cursor != null) 'cursor': cursor});
-    final now = _serverClock(data);
-    final items = (data['posts'] as List)
-        .map((item) => _post(item, now))
-        .where((post) => !post.isExpired)
-        .toList(growable: false);
-    return CommunityPage(
-        items: items, nextCursor: data['nextCursor'] as String?);
-  }
-
-  Future<CommunityPost?> get(String id) async {
+    String? token;
     try {
-      final data = await _call('get', {'id': id});
-      final post = _post(data['post'], _serverClock(data));
-      return post.isExpired ? null : post;
-    } on CommunityStoryException catch (error) {
-      if (error.code == 'not-found') return null;
-      rethrow;
-    }
-  }
-
-  Future<CommunityPost> publish(String text,
-      {required String requestId}) async {
-    final data = await _call('publish', {
-      'text': _validatedText(text, maxPostLength),
-      'requestId': requestId,
-    });
-    return _post(data['post'], _serverClock(data));
-  }
-
-  Future<CommunityPost> edit(CommunityPost original, String text) async {
-    final data = await _call('edit', {
-      'id': original.id,
-      'previousText': original.text,
-      'text': _validatedText(text, maxPostLength)
-    });
-    return _post(data['post'], _serverClock(data));
-  }
-
-  Future<void> deletePost(String id) async {
-    await _call('delete', {'id': id});
-  }
-
-  Future<CommunityPost> setLiked(String id, bool liked) async {
-    final data = await _call('like', {'id': id, 'liked': liked});
-    return _post(data['post'], _serverClock(data));
-  }
-
-  Future<CommunityPage<CommunityComment>> comments(String id,
-      {String? cursor}) async {
-    final data = await _call('comments', {
-      'id': id,
-      if (cursor != null) 'cursor': cursor,
-    });
-    return CommunityPage(
-      items: (data['comments'] as List).map(_comment).toList(growable: false),
-      nextCursor: data['nextCursor'] as String?,
-    );
-  }
-
-  Future<CommunityCommentResult> comment(String id, String text,
-      {required String requestId}) async {
-    final data = await _call('comment', {
-      'id': id,
-      'text': _validatedText(text, maxCommentLength),
-      'requestId': requestId,
-    });
-    return CommunityCommentResult(
-      comment: _comment(data['comment']),
-      post: _post(data['post'], _serverClock(data)),
-    );
-  }
-
-  Future<void> report(String id) async {
-    final data = await _call('report', {'id': id});
-    if (data['reported'] != true) {
-      throw const CommunityStoryException('unavailable');
-    }
-  }
-
-  static String _validatedText(String text, int maxLength) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty || trimmed.runes.length > maxLength) {
-      throw const CommunityStoryException('invalid-argument');
-    }
-    return trimmed;
-  }
-
-  static CommunityPost _post(dynamic item, DateTime Function() now) =>
-      CommunityPost(
-        id: item['id'] as String,
-        text: item['text'] as String,
-        createdAt: _date(item['createdAt']),
-        expiresAt: _date(item['expiresAt']),
-        likeCount: item['likeCount'] as int,
-        commentCount: item['commentCount'] as int,
-        liked: item['liked'] as bool,
-        isMine: item['isMine'] == true,
-        now: now,
-      );
-
-  static CommunityComment _comment(dynamic item) => CommunityComment(
-        id: item['id'] as String,
-        text: item['text'] as String,
-        createdAt: _date(item['createdAt']),
-      );
-
-  static DateTime _date(dynamic value) =>
-      DateTime.fromMillisecondsSinceEpoch(value as int, isUtc: true);
-
-  static DateTime Function() _serverClock(Map<String, dynamic> data) {
-    final serverTime = _date(data['serverTime']);
-    final receivedAt = DateTime.now().toUtc();
-    final elapsed = Stopwatch()..start();
-    return () {
-      // Wall time includes device sleep. Monotonic time prevents turning the
-      // clock backwards from extending a story's lifetime.
-      final sinceReceipt = DateTime.now().toUtc().difference(receivedAt);
-      final activeTime = elapsed.elapsed;
-      return serverTime
-          .add(sinceReceipt > activeTime ? sinceReceipt : activeTime);
-    };
-  }
-
-  Future<Map<String, dynamic>> _call(
-      String action, Map<String, dynamic> fields) async {
-    try {
-      return await _request(action, fields);
-    } on http.ClientException {
-      throw const CommunityStoryException('unavailable');
-    } on TimeoutException {
-      throw const CommunityStoryException('unavailable');
+      token = await user.getIdToken();
     } on FirebaseAuthException catch (error) {
       if (error.code == 'network-request-failed') {
         throw const CommunityStoryException('unavailable');
       }
       rethrow;
     }
-  }
-
-  Future<Map<String, dynamic>> _request(
-      String action, Map<String, dynamic> fields) async {
-    final token = await _memberToken();
-    if (token == null &&
-        const {'publish', 'comment', 'edit', 'delete'}.contains(action)) {
+    if (token == null || token.isEmpty) {
       throw const CommunityStoryException('unauthenticated');
     }
-    final data = {
-      'action': action,
-      ...fields,
-      if (token == null) 'guestKey': await _guest.key(),
-    };
+    return token;
+  }
+
+  Future<_CommunityDb> _session() async {
+    final token = await _memberToken();
     final endpoint = _endpoint ??
-        Uri.https(
-            'northamerica-northeast1-${Firebase.app().options.projectId}.cloudfunctions.net',
-            '/communityStories');
-    final inFlight = Stopwatch()..start();
-    final response = await _client
-        .post(
-          endpoint,
-          headers: {
-            'Content-Type': 'application/json',
-            if (token != null) 'Authorization': 'Bearer $token',
-          },
-          body: jsonEncode({'data': data}),
-        )
-        .timeout(const Duration(seconds: 25));
-    dynamic decoded;
+        Uri.https('firestore.googleapis.com',
+            '/v1/projects/${Firebase.app().options.projectId}/databases/(default)/documents');
+    return _CommunityDb(_client, endpoint, token, _guest);
+  }
+
+  static String _text(String value, int max) {
+    final text = value.trim();
+    if (text.isEmpty || text.runes.length > max) {
+      throw const CommunityStoryException('invalid-argument');
+    }
+    return text;
+  }
+
+  Future<CommunityPage<CommunityPost>> list({String? cursor}) async {
+    final db = await _session();
+    do {
+      final page = await db.page('communityFeed', cursor);
+      final posts = await Future.wait(
+          page.docs.where((row) => row.active).map(db.loadPost));
+      final items =
+          posts.whereType<CommunityPost>().where((p) => !p.isExpired).toList();
+      cursor =
+          page.docs.isNotEmpty && page.docs.last.expired ? null : page.cursor;
+      if (items.isNotEmpty || cursor == null) {
+        return CommunityPage(items: items, nextCursor: cursor);
+      }
+      // The entire page may have been removed since the last dashboard visit.
+    } while (true);
+  }
+
+  Future<CommunityPost?> get(String id) async {
+    final db = await _session();
+    return db.loadPost(await db.read(db.root(id)));
+  }
+
+  Future<CommunityPost> publish(String value,
+      {required String requestId}) async {
+    final text = _text(value, maxPostLength);
+    final db = await _session();
+    final uid = await db.writer();
+    final path = db.root(_digest(['post', uid, requestId]));
+    final previous = await db.read(path);
+    if (!previous.exists) {
+      try {
+        await db.commit([
+          db.write(path, {'removed': false}, create: true, time: 'createdAt'),
+          db.write('$path/body/post',
+              {'text': text, 'uid': uid, 'originalHash': _hash(text)},
+              create: true),
+        ]);
+      } on CommunityStoryException {
+        // A concurrent publish may already have committed the same batch.
+        if (!(await db.read(path)).exists) rethrow;
+      }
+    }
+    if (previous.exists && !previous.active) {
+      throw const CommunityStoryException('not-found');
+    }
+    final owner = await db.read('$path/body/post');
+    if (owner.data['uid'] != uid || owner.data['originalHash'] != _hash(text)) {
+      throw const CommunityStoryException('invalid-argument');
+    }
+    return db.requirePost(path);
+  }
+
+  Future<CommunityPost> edit(CommunityPost original, String value) async {
+    final text = _text(value, maxPostLength);
+    final db = await _session();
+    await db.writer();
+    final path = db.root(original.id);
+    final body = await db.read('$path/body/post');
+    if (body.data['text'] != original.text && body.data['text'] != text) {
+      throw const CommunityStoryException('aborted');
+    }
     try {
-      decoded = jsonDecode(utf8.decode(response.bodyBytes));
-    } on FormatException {
-      throw const CommunityStoryException('unavailable');
+      await db.commit([
+        db.patch(body.path, {'text': text}, version: body.version)
+      ]);
+    } on CommunityStoryException catch (error) {
+      if (error.code != 'failed-precondition') rethrow;
+      if ((await db.read(body.path)).data['text'] != text) {
+        throw const CommunityStoryException('aborted');
+      }
     }
-    if (decoded is! Map<String, dynamic>) {
-      throw const CommunityStoryException('unavailable');
+    return db.requirePost(path);
+  }
+
+  Future<void> deletePost(String id) async {
+    final db = await _session();
+    final uid = db.member();
+    final path = db.root(id);
+    final row = await db.read(path);
+    if (!row.exists || row.data['removed'] == true) return;
+    if ((await db.read('$path/body/post')).data['uid'] != uid) {
+      throw const CommunityStoryException('permission-denied');
     }
-    final error = decoded['error'];
-    if (error is Map && error['status'] is String) {
-      final details = error['details'];
-      final until = details is Map ? details['suspendedUntil'] : null;
-      throw CommunityStoryException(
-          (error['status'] as String).toLowerCase().replaceAll('_', '-'),
-          suspendedUntil: until is int ? _date(until) : null);
+    await db.commit([
+      db.patch(path, {'removed': true}),
+      db.delete('$path/body/post')
+    ]);
+  }
+
+  Future<CommunityPost> setLiked(String id, bool liked) async {
+    final db = await _session();
+    final path = db.root(id);
+    final actor = await db.actor(id, 'likes');
+    final ref = '$path/likes/${actor.key}';
+    await db.commit([
+      ...db.proof(path, actor),
+      db.write(ref, {'liked': liked})
+    ]);
+    return db.requirePost(path);
+  }
+
+  Future<CommunityPage<CommunityComment>> comments(String id,
+      {String? cursor}) async {
+    final db = await _session();
+    final path = db.root(id);
+    if (!(await db.read(path)).active) {
+      throw const CommunityStoryException('not-found');
     }
-    final result = decoded['result'];
-    if (response.statusCode != 200 || result is! Map<String, dynamic>) {
-      throw const CommunityStoryException('unavailable');
+    final page = await db.page('$path/comments', cursor);
+    return CommunityPage(
+        items: page.docs.map((row) => row.comment).toList(),
+        nextCursor: page.cursor);
+  }
+
+  Future<CommunityCommentResult> comment(String id, String value,
+      {required String requestId}) async {
+    final text = _text(value, maxCommentLength);
+    final db = await _session();
+    final uid = await db.writer();
+    final path = db.root(id);
+    if (!(await db.read(path)).active) {
+      throw const CommunityStoryException('not-found');
     }
-    // Count travel time conservatively so a slow response cannot extend a
-    // story past its server deadline on a device with an inaccurate clock.
-    final serverTime = result['serverTime'];
-    if (serverTime is int) {
-      result['serverTime'] = serverTime + inFlight.elapsedMilliseconds;
+    final commentId = _digest(['comment', uid, id, requestId]);
+    final ref = '$path/comments/$commentId';
+    var existing = await db.read(ref);
+    if (!existing.exists) {
+      try {
+        await db.commit([
+          db.write(ref, {'text': text, 'uid': uid},
+              create: true, time: 'createdAt'),
+        ]);
+      } on CommunityStoryException {
+        // A concurrent retry may have created the same immutable documents.
+        if (!(await db.read(ref)).exists) rethrow;
+      }
+      existing = await db.read(ref);
     }
-    return result;
+    if (existing.data['removed'] == true) {
+      throw const CommunityStoryException('not-found');
+    }
+    if (existing.data['uid'] != uid || existing.data['text'] != text) {
+      throw const CommunityStoryException('invalid-argument');
+    }
+    return CommunityCommentResult(
+        post: await db.requirePost(path), comment: existing.comment);
+  }
+
+  Future<void> report(String id) async {
+    final db = await _session();
+    final path = db.root(id);
+    final actor = await db.actor(id, 'reports');
+    final ref = '$path/reports/${actor.key}';
+    if ((await db.read(ref)).exists) return;
+    try {
+      await db.commit([
+        ...db.proof(path, actor),
+        db.write(ref, {}, create: true, time: 'createdAt')
+      ]);
+    } on CommunityStoryException {
+      if (!(await db.read(ref)).exists) rethrow;
+    }
   }
 }
