@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'bingo_comment_service.dart';
 import 'bingo_public_comments_sheet.dart';
 import 'bingo_reaction_service.dart';
+import 'bingo_screen_confetti.dart';
 import 'bingo_reaction_button.dart';
 import 'bingo_story_button.dart';
 import 'bingo_widget.dart';
@@ -102,7 +103,7 @@ class BingoStatusFrame extends StatelessWidget {
       );
     }
 
-    return StoryViewerShell(
+    final viewer = StoryViewerShell(
       frameKey: const ValueKey('bingo-status-frame'),
       keyPrefix: 'bingo',
       title: localized('bingo_story_label', 'Bingo'),
@@ -165,6 +166,7 @@ class BingoStatusFrame extends StatelessWidget {
         key: const ValueKey('bingo-status-content-area'),
       ),
     );
+    return BingoScreenConfetti(storyId: currentStoryIndex, child: viewer);
   }
 }
 

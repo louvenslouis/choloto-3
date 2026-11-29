@@ -1,4 +1,5 @@
 import '/autres/bingo/bingo/bingo_widget.dart';
+import '/autres/bingo/bingo/bingo_screen_confetti.dart';
 import '/backend/backend.dart';
 import '/backend/schema/structs/index.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
@@ -30,6 +31,7 @@ class StoryPageWidget extends StatefulWidget {
 
 class _StoryPageWidgetState extends State<StoryPageWidget> {
   late StoryPageModel _model;
+  int? _visibleIndex;
 
   @override
   void setState(VoidCallback callback) {
@@ -64,9 +66,9 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
           );
     _model.pageViewController ??= PageController(initialPage: initialPage);
 
-    return Container(
-      width: double.infinity,
-      height: MediaQuery.sizeOf(context).height,
+    final visibleIndex = min(_visibleIndex ?? initialPage, stories.length - 1);
+    final visibleStory = stories.isEmpty ? null : stories[visibleIndex];
+    final pages = ColoredBox(
       color: FlutterFlowTheme.of(context).primaryBackground,
       child: Stack(
         children: [
@@ -86,6 +88,7 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
               child: PageView.builder(
                 controller: _model.pageViewController,
                 itemCount: stories.length,
+                onPageChanged: (index) => setState(() => _visibleIndex = index),
                 itemBuilder: (context, index) {
                   final story = stories[index];
                   return Padding(
@@ -106,6 +109,7 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
                               story,
                               index,
                               stories.length,
+                              active: index == visibleIndex,
                             ),
                           ),
                         ),
@@ -146,6 +150,11 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
             ),
         ],
       ),
+    );
+    return SizedBox(
+      width: double.infinity,
+      height: MediaQuery.sizeOf(context).height,
+      child: BingoScreenConfetti(storyId: visibleStory?.bingo, child: pages),
     );
   }
 
@@ -212,10 +221,12 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
     BuildContext context,
     StoriesStruct story,
     int index,
-    int storyCount,
-  ) {
+    int storyCount, {
+    required bool active,
+  }) {
     if (story.hasBingo()) {
-      return BingoWidget(key: Key('story_bingo_${index}_of_$storyCount'));
+      return BingoWidget(
+          key: Key('story_bingo_${index}_of_$storyCount'), active: active);
     }
     if (story.hasYoutubeLinks()) {
       return StreamBuilder<YoutubeLinksRecord>(

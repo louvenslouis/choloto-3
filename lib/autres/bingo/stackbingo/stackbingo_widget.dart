@@ -105,9 +105,30 @@ class _StackbingoWidgetState extends State<StackbingoWidget> {
 
   Widget _story(List<DataStackStruct> entries) {
     if (entries.isEmpty) return const SizedBox.shrink();
-    if (entries.length == 1) {
-      return BingoStoryResultTicket(entry: entries.single, count: 1);
-    }
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: reducedMotion ? 1.0 : 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 460),
+      curve: Curves.easeOutBack,
+      child: entries.length == 1
+          ? BingoStoryResultTicket(entry: entries.single, count: 1)
+          : _storyPile(entries),
+      builder: (context, progress, ticket) {
+        final remaining = reducedMotion ? 0.0 : 1 - progress;
+        final scale = 1 - .045 * remaining;
+        return Transform(
+          alignment: const Alignment(0, .55),
+          // The ticket lifts into place while its swipe area stays anchored.
+          transformHitTests: false,
+          transform: Matrix4.diagonal3Values(scale, scale, 1)
+            ..setTranslationRaw(0, 10 * remaining, 0),
+          child: ticket,
+        );
+      },
+    );
+  }
+
+  Widget _storyPile(List<DataStackStruct> entries) {
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     // Ignore the swiper's full-square pan recognizer. Only the ticket intercepts
     // a drag; the fixed BINGO balls remain part of story/page navigation.

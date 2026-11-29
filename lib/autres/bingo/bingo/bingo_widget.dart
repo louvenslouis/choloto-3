@@ -3,10 +3,10 @@ import '/backend/schema/structs/index.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:lottie/lottie.dart';
 import 'package:provider/provider.dart';
+import 'bingo_ball_backdrop.dart';
 import 'bingo_model.dart';
+import 'bingo_screen_confetti.dart';
 export 'bingo_model.dart';
 
 class BingoWidget extends StatefulWidget {
@@ -14,10 +14,12 @@ class BingoWidget extends StatefulWidget {
     super.key,
     this.dataStack,
     this.showStackLayer = true,
+    this.active = true,
   });
 
   final List<DataStackStruct>? dataStack;
   final bool showStackLayer;
+  final bool active;
 
   @override
   State<BingoWidget> createState() => _BingoWidgetState();
@@ -26,18 +28,55 @@ class BingoWidget extends StatefulWidget {
 class _BingoWidgetState extends State<BingoWidget>
     with SingleTickerProviderStateMixin {
   late final BingoModel _model;
-  late final AnimationController _confetti;
+  late final _balls = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  );
+  Future<void>? _loadingArtwork;
+  bool _artworkReady = false;
 
   @override
   void initState() {
     super.initState();
     _model = createModel(context, () => BingoModel());
-    _confetti = AnimationController(vsync: this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _loadingArtwork ??= _prepareArtwork();
+    if (MediaQuery.disableAnimationsOf(context)) _balls.value = 1;
+  }
+
+  Future<void> _prepareArtwork() async {
+    await BingoBallBackdrop.preload(context);
+    if (!mounted) return;
+    _artworkReady = true;
+    _playBalls();
+  }
+
+  void _playBalls() {
+    if (_artworkReady &&
+        widget.active &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _balls.forward(from: 0);
+    }
+  }
+
+  @override
+  void didUpdateWidget(BingoWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active == oldWidget.active) return;
+    if (widget.active) {
+      _playBalls();
+    } else {
+      _balls.value = 1;
+    }
   }
 
   @override
   void dispose() {
-    _confetti.dispose();
+    _balls.dispose();
     _model.maybeDispose();
     super.dispose();
   }
@@ -47,7 +86,6 @@ class _BingoWidgetState extends State<BingoWidget>
     final data =
         widget.dataStack ?? context.watch<FFAppState>().bingo.dataStack;
     final theme = FlutterFlowTheme.of(context);
-    final animate = !MediaQuery.disableAnimationsOf(context);
     return _BingoCardBounds(
       child: Material(
         color: theme.secondaryBackground,
@@ -56,29 +94,13 @@ class _BingoWidgetState extends State<BingoWidget>
         child: GestureDetector(
           onTap: () {
             logFirebaseEvent('BINGO_COMP_Card_99wwwxl3_ON_TAP');
-            SystemSound.play(SystemSoundType.click);
-            if (animate && _confetti.duration != null) {
-              _confetti.forward(from: 0);
-            }
+            _playBalls();
+            BingoScreenConfetti.replay(context);
           },
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Image.asset('assets/images/bingo/story_backdrop.webp',
-                  fit: BoxFit.contain, excludeFromSemantics: true),
-              if (animate) ...[
-                IgnorePointer(
-                  child: Lottie.asset('assets/jsons/Confetti.json',
-                      fit: BoxFit.contain, repeat: false),
-                ),
-                IgnorePointer(
-                  child: Lottie.asset('assets/jsons/Confetti.json',
-                      fit: BoxFit.contain,
-                      controller: _confetti,
-                      onLoaded: (composition) =>
-                          _confetti.duration = composition.duration),
-                ),
-              ],
+              BingoBallBackdrop(animation: _balls),
               if (widget.showStackLayer)
                 wrapWithModel(
                   model: _model.stackbingoModel,

@@ -3,7 +3,9 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:choloto/app_state.dart';
+import 'package:choloto/autres/bingo/bingo/bingo_ball_backdrop.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_dialog.dart';
+import 'package:choloto/autres/bingo/bingo/bingo_screen_confetti.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_widget.dart';
 import 'package:choloto/autres/bingo/stackbingo/bingo_story_result_ticket.dart';
 import 'package:choloto/autres/bingo/stackbingo/stackbingo_widget.dart';
@@ -20,6 +22,7 @@ import 'package:flutter_card_swiper/flutter_card_swiper.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:lottie/lottie.dart';
 // ignore: implementation_imports
 import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
 import 'package:provider/provider.dart';
@@ -40,6 +43,13 @@ void main() {
   const exportDirectory = String.fromEnvironment('BINGO_STACK_VISUAL_DIR');
 
   const interFontPath = String.fromEnvironment('BINGO_INTER_FONT');
+
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('xyz.luan/audioplayers.global/events'),
+            (_) async => null);
+  });
 
   setUpAll(() async {
     await Firebase.initializeApp();
@@ -87,6 +97,151 @@ void main() {
     expect(find.byType(BingoStoryResultTicket), findsNothing);
     expect(find.byType(CardSwiper), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the Bingo viewer suppresses confetti with reduced motion',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: MediaQuery(
+        data: MediaQueryData(disableAnimations: true),
+        child: BingoStatusFrame(child: SizedBox.shrink()),
+      ),
+    ));
+    expect(find.byKey(const ValueKey('bingo-screen-confetti')), findsNothing);
+  });
+
+  testWidgets('the five balls bounce in order on the visible story only',
+      (tester) async {
+    Future<void> show({required bool active, bool reduced = false}) =>
+        tester.pumpWidget(MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduced),
+            child: Center(
+                child: SizedBox.square(
+              dimension: 320,
+              child: BingoWidget(dataStack: const [], active: active),
+            )),
+          ),
+        ));
+
+    List<double> heights() => [
+          for (final letter in 'bingo'.split(''))
+            tester
+                .getCenter(find.image(
+                    AssetImage('assets/images/bingo/story_ball_$letter.webp')))
+                .dy,
+        ];
+
+    await show(active: false);
+    await tester.runAsync(() =>
+        BingoBallBackdrop.preload(tester.element(find.byType(BingoWidget))));
+    await tester.pump();
+    final rest = heights();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(heights(), rest);
+
+    await show(active: true);
+    await tester.pump(const Duration(milliseconds: 240));
+    final firstHop = heights();
+    expect(firstHop[0], lessThan(rest[0] - 12));
+    expect(firstHop[1], lessThan(rest[1] - 6));
+    expect(firstHop[3], rest[3]);
+    expect(firstHop[4], rest[4]);
+    await tester.pump(const Duration(milliseconds: 550));
+    final lastHop = heights();
+    expect(lastHop[0], closeTo(rest[0], .01));
+    expect(lastHop[4], lessThan(rest[4] - 12));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(heights(), rest);
+
+    await show(active: false);
+    await show(active: true);
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(heights()[0], lessThan(rest[0] - 12));
+    await show(active: true, reduced: true);
+    expect(heights(), rest);
+    await show(active: false, reduced: true);
+    await show(active: true, reduced: true);
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(heights(), rest);
+  });
+
+  testWidgets('each visible burst requests one light impact', (tester) async {
+    await tester
+        .runAsync(() => AssetLottie('assets/jsons/Confetti.json').load());
+    final impacts = <Object?>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'HapticFeedback.vibrate') impacts.add(call.arguments);
+      return null;
+    });
+    addTearDown(() =>
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    const inside = ValueKey('inside-viewer');
+    Future<void> show(int? story, {bool reduced = false}) async {
+      await tester.pumpWidget(MaterialApp(
+          home: MediaQuery(
+        data: MediaQueryData(disableAnimations: reduced),
+        child: BingoScreenConfetti(
+            storyId: story, child: const SizedBox(key: inside)),
+      )));
+      await tester.pump();
+    }
+
+    Future<void> replay() async {
+      BingoScreenConfetti.replay(tester.element(find.byKey(inside)));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await show(null);
+    expect(impacts, isEmpty);
+    await show(1);
+    await show(1);
+    expect(impacts, ['HapticFeedbackType.lightImpact']);
+    await replay();
+    await show(2);
+    expect(impacts, List.filled(3, 'HapticFeedbackType.lightImpact'));
+    await show(3, reduced: true);
+    await replay();
+    await show(null);
+    await replay();
+    expect(impacts, hasLength(3));
+  });
+
+  testWidgets('the ticket rises once and opens at rest with reduced motion',
+      (tester) async {
+    final entries = [DataStackStruct(boul: '68-12-34')];
+    Future<void> show(int story, {bool reduced = false}) =>
+        tester.pumpWidget(MaterialApp(
+          supportedLocales: const [Locale('en')],
+          localizationsDelegates: const [FFLocalizationsDelegate()],
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduced),
+            child: Center(
+              child: SizedBox.square(
+                dimension: 292,
+                child:
+                    StackbingoWidget(key: ValueKey(story), dataStack: entries),
+              ),
+            ),
+          ),
+        ));
+    final number = find.text('68-12-34', findRichText: true).first;
+    await show(1);
+    final start = tester.getCenter(number);
+    await tester.pump(const Duration(milliseconds: 110));
+    final rising = tester.getCenter(number);
+    expect(rising.dy, lessThan(start.dy));
+    await tester.pump(const Duration(milliseconds: 400));
+    final settled = tester.getCenter(number);
+    expect((settled - start).distance, inInclusiveRange(5, 18));
+    await show(1);
+    expect(tester.getCenter(number), settled);
+    await show(2, reduced: true);
+    expect(tester.getCenter(number), settled);
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(tester.getCenter(number), settled);
   });
 
   testWidgets('a single Boloto keeps its full value at 200% text scale',
@@ -201,7 +356,8 @@ void main() {
     ));
     await tester.tap(find.text('Open'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    // Start the swipe while the ticket is still moving into place.
+    await tester.pump(const Duration(milliseconds: 160));
     final tickets = find.byType(BingoStoryResultTicket);
     String front() =>
         tester.widget<BingoStoryResultTicket>(tickets.last).entry.boul;
@@ -304,16 +460,17 @@ void main() {
               .runAsync(() async => Future<void>.delayed(Duration.zero));
           await tester.pump();
           await tester.runAsync(() async {
-            for (final asset in [
-              'assets/images/bingo/story_backdrop.webp',
-              'assets/images/bingo/story_ticket.webp',
-            ]) {
-              await precacheImage(AssetImage(asset),
-                  tester.element(find.byType(StackbingoWidget)));
-            }
+            final context = tester.element(find.byType(StackbingoWidget));
+            await BingoBallBackdrop.preload(context);
+            await precacheImage(
+                const AssetImage('assets/images/bingo/story_ticket.webp'),
+                context);
           });
           await tester.pump();
-          await tester.pump(const Duration(milliseconds: 950));
+          await tester.pump(const Duration(milliseconds: 1300));
+          final effect = find.byKey(const ValueKey('bingo-screen-confetti'));
+          expect(tester.getRect(effect), Offset.zero & Size(width, 720));
+          expect(tester.widget<IgnorePointer>(effect).ignoring, isTrue);
           final cards = find.descendant(
               of: find.byType(CardSwiper),
               matching: find.byType(BingoStoryResultTicket));
