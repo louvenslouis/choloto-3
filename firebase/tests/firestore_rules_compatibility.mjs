@@ -916,6 +916,27 @@ assert.equal(
   '3',
 );
 
+// Both writes in a reaction must commit together, including for a new guest.
+const voter = await createAnonymousTestUser();
+const voterProfile = `user/${voter.uid}`;
+const guestVote = `bingo/public-bingo/bingostats/${voter.uid}`;
+expectStatus(await firestoreRequest(voterProfile, {token: voter.token}), 404, 'new voter reads absent own profile');
+expectStatus(await firestoreRequest(voterProfile, {
+  method: 'PATCH', token: voter.token, fields: {uid: stringValue(voter.uid)},
+}), 200, 'new voter profile before reacting');
+const reactionWrites = [
+  {update: {name: referenceValue(guestVote).referenceValue,
+    fields: {user: stringValue(voter.uid), gain: boolValue(true)}}},
+  {transform: {document: referenceValue(voterProfile).referenceValue,
+    fieldTransforms: [{fieldPath: 'userStats.bingoGain', increment: integerValue(1)}]}},
+];
+expectStatus(await firestoreCommit(reactionWrites), 403, 'reaction without Firebase identity');
+expectStatus(await firestoreCommit(reactionWrites, {token: other.token}), 403, 'foreign reaction and counters');
+expectStatus(await firestoreCommit(reactionWrites, {token: voter.token}), 200, 'anonymous owner reaction and counters');
+assert.equal(JSON.parse((await firestoreRequest(voterProfile, {token: voter.token})).body)
+  .fields.userStats.mapValue.fields.bingoGain.integerValue, '1');
+expectStatus(await firestoreRequest(guestVote, {method: 'DELETE', token: voter.token}), 200, 'remove guest test reaction');
+
 // Older released clients can use the uid document path without storing a uid
 // field. Ownership remains tied to the authenticated path, so they cannot
 // create or access another user's profile.
@@ -2180,3 +2201,17 @@ expectStatus(await firestoreRequest(unauthenticatedGuestConversationPath, {metho
 expectStatus(await firestoreRequest(unauthenticatedGuestConversationPath, {method: 'DELETE', token: admin.token}), 200, 'admin cleanup deletes an empty support conversation');
 expectStatus(await firestoreRequest(unauthenticatedGuestConversationPath, {token: admin.token}), 404, 'expired support conversation is gone after cleanup');
 console.log('Voice-note compatibility checks passed.');
+
+// Stories go through a callable, including public reads. Direct access could
+// expose expired posts, report records, or allow a forged like count.
+const communityPath = 'communityStories/private-test';
+for (const path of [communityPath, ...['comments', 'reports', 'reactions'].map(
+  collection => `${communityPath}/${collection}/private-test`,
+)]) {
+  for (const token of [undefined, owner.token, other.token]) {
+    expectStatus(await firestoreRequest(path, {token}), 403, `community direct read refused: ${path}`);
+    expectStatus(await firestoreRequest(path, {token, method: 'PATCH', fields: {text: stringValue('direct')}}),
+      403, `community direct write refused: ${path}`);
+  }
+}
+console.log('Community story private path checks passed.');

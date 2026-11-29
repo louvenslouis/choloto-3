@@ -1046,11 +1046,11 @@ void main() {
           final frame =
               tester.getRect(find.byKey(const ValueKey('bingo-status-frame')));
           final blur = tester.getRect(find.descendant(
-            of: find.byType(BingoStoryBottomGlow),
+            of: find.byType(BingoStoryBackdrop),
             matching: find.byType(ImageFiltered),
           ));
           expect(blur.bottomCenter, frame.bottomCenter);
-          expect(blur.top, greaterThan(frame.center.dy));
+          expect(blur, frame);
           expect(
               find.descendant(
                   of: button,

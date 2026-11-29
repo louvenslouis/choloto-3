@@ -5,6 +5,7 @@ import '/backend/backend.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/stories/story_viewer_shell.dart';
+import '/settings/authentification/authentification_widget.dart';
 import 'package:flutter/material.dart';
 
 import 'bingo_ball_backdrop.dart';
@@ -136,8 +137,7 @@ class BingoStatusFrame extends StatelessWidget {
     final viewer = StoryViewerShell(
       frameKey: const ValueKey('bingo-status-frame'),
       keyPrefix: 'bingo',
-      background:
-          BingoStoryBottomGlow(backgroundColor: theme.primaryBackground),
+      background: const BingoStoryBackdrop(),
       title: localized('bingo_story_label', 'Bingo'),
       avatar: Container(
         padding: EdgeInsets.all(theme.designToken.spacing.xs),
@@ -281,16 +281,6 @@ class _BingoStoryEngagementBar extends StatelessWidget {
             tokens.spacing.lg,
             tokens.spacing.md,
             tokens.spacing.md,
-          ),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: AlignmentDirectional.topCenter,
-              end: AlignmentDirectional.bottomCenter,
-              colors: [
-                theme.primaryBackground.withValues(alpha: 0.0),
-                theme.primaryBackground.withValues(alpha: 0.35),
-              ],
-            ),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -697,6 +687,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
   int _pageIndex = 0;
   int get _publicationIndex => _pages[_pageIndex].publication;
   var _reactionPending = false;
+  int _reactionRevision = 0;
   var _commentPending = false;
   var _commentSheetOpen = false;
   var _sharing = false;
@@ -736,6 +727,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
       duration: widget.storyDuration,
     )..addStatusListener(_onProgressStatusChanged);
     _progressController.forward();
+    unawaited(_restoreReaction(0));
     unawaited(_loadCommentStatus(0));
   }
 
@@ -819,6 +811,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
     });
     _restartProgress();
     if (_publicationIndex != previousPublication) {
+      unawaited(_restoreReaction(_publicationIndex));
       unawaited(_loadCommentStatus(_publicationIndex));
     }
   }
@@ -934,6 +927,25 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
     }
   }
 
+  Future<void> _restoreReaction(int index) async {
+    final ref = widget.stories[index].reference;
+    final uid = currentUserUid;
+    if (ref == null || uid.isEmpty) return;
+    final revision = _reactionRevision;
+    try {
+      final vote = await loadBingoReaction(ref, uid);
+      if (!mounted || _reactionRevision != revision || currentUserUid != uid) {
+        return;
+      }
+      setState(() {
+        _selectedReactions[index] = vote.reaction;
+        _reactionReferences[index] = vote.reference;
+      });
+    } on FirebaseException {
+      // Keep the current selection until the server is reachable again.
+    }
+  }
+
   Future<void> _react(BingoReaction reaction) async {
     if (_reactionPending) {
       return;
@@ -943,6 +955,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
     final storyIndex = _publicationIndex;
     final story = widget.stories[storyIndex];
     _pauseProgress();
+    _reactionRevision++;
     setState(() => _reactionPending = true);
     try {
       final update = await widget.reactionUpdater(
@@ -972,14 +985,27 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
           );
         }
       }
-    } catch (_) {
-      if (mounted) {
+    } catch (error) {
+      if (mounted && pageIndex == _pageIndex) {
+        final strings = FFLocalizations.of(context);
+        final needsLogin = error is FirebaseException &&
+            (error.code == 'operation-not-allowed' ||
+                error.code == 'admin-restricted-operation');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              FFLocalizations.of(context).getText('bingo_story_reaction_error'),
-            ),
+            content: Text(strings.getText(needsLogin
+                ? 'bingo_reaction_login'
+                : 'bingo_story_reaction_error')),
             backgroundColor: FlutterFlowTheme.of(context).error,
+            action: needsLogin
+                ? SnackBarAction(
+                    label: strings.getText('ach_sign_in'),
+                    onPressed: () {
+                      final router = GoRouter.of(context);
+                      _close();
+                      router.pushNamed(AuthentificationWidget.routeName);
+                    })
+                : null,
           ),
         );
       }

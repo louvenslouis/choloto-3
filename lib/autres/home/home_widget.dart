@@ -6,6 +6,8 @@ import '/autres/bingo/bingo/bingo_story_button.dart';
 import '/autres/bingo/bingo/bingo_status_pages.dart';
 import '/autres/bingo/bingo/bingo_screen_confetti.dart';
 import '/backend/backend.dart';
+import '/community/community_story_composer.dart';
+import '/community/community_story_link.dart';
 import '/components/home_feature_section.dart';
 import '/components/home_header_actions.dart';
 import '/components/home_page_scaffold.dart';
@@ -231,7 +233,8 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
 
     final latest = _model.bingooutput;
     if (latest?.hasDate() ?? false) {
-      if (FFAppState().bingo.date != latest?.date) {
+      if (FFAppState().bingo.date != latest?.date ||
+          FFAppState().bingo.doc != latest?.reference) {
         logFirebaseEvent('Home_update_app_state');
         FFAppState().updateBingoStruct(
           (bingo) => bingo
@@ -456,18 +459,17 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
     }
   }
 
-  Widget? _buildStoriesRail(BuildContext context) {
+  Widget _buildStoriesRail(BuildContext context) {
     final statusCount = FFAppState().activeBingoStories.fold<int>(0,
         (total, bingo) => total + bingoStatusResults(bingo.dataStack).length);
-    if (!(_youtubeStoriesLoading ||
-        _youtubeStoriesLoadFailed ||
-        _model.youtubeStories.isNotEmpty ||
-        isBingoStoryCollectionAvailable(
-          activeStoryCount: statusCount,
-        ))) {
-      return null;
-    }
     return HomeStoriesRail(
+      onPublish: () async {
+        final id = await showCommunityStoryComposer(context);
+        if (id == null || !context.mounted) return;
+        await context
+            .pushNamed(communityStoryRouteName, queryParameters: {'story': id});
+      },
+      onCommunity: () => context.pushNamed(communityStoryRouteName),
       loading: _youtubeStoriesLoading,
       loadFailed: _youtubeStoriesLoadFailed,
       onRetry: () => unawaited(_loadYoutubeStories()),

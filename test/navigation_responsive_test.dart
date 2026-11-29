@@ -1,6 +1,8 @@
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/main.dart';
+import 'package:choloto/community/community_story_link.dart';
+import 'package:choloto/community/community_story_viewer.dart';
 import 'package:choloto/autres/home/home_widget.dart';
 import 'package:choloto/services/push_notification_service.dart';
 import 'package:choloto/auth/base_auth_user_provider.dart';
@@ -146,6 +148,27 @@ void main() {
     final shell = page.child as NavBarPage;
     expect(shell.initialPage, 'Home');
     expect((shell.page as HomeWidget).bingoId, 'tirage & 1');
+  });
+
+  testWidgets('a shared community link opens the exact story for a visitor',
+      (tester) async {
+    final notifier = AppStateNotifier.createForTesting()
+      ..user = _Visitor()
+      ..stopShowingSplashImage();
+    final router = createRouter(notifier);
+    addTearDown(router.dispose);
+    final link = communityStoryShareUri('sample-story');
+    expect(link.host, 'app.choloto.com');
+    final matches = router.configuration.findMatch(link.toString());
+    final route = matches.last.route as GoRoute;
+    final state = router.configuration.buildTopLevelGoRouterState(matches);
+    await tester.pumpWidget(const SizedBox());
+    final context = tester.element(find.byType(SizedBox));
+    expect(await route.redirect!(context, state), isNull);
+    final page = route.pageBuilder!(context, state) as MaterialPage;
+    final viewer = page.child as CommunityStoryViewer;
+    expect(viewer.initialStoryId, 'sample-story');
+    expect(viewer.shareUri('sample-story'), link);
   });
 
   testWidgets(

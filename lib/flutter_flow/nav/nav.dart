@@ -1,6 +1,8 @@
 import '/ads/croix_ad_stub.dart'
     if (dart.library.js_interop) '/ads/croix_ad_web.dart';
 import '/payments/payment_requests_widget.dart';
+import '/community/community_story_link.dart';
+import '/community/community_story_viewer.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -157,6 +159,25 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           name: CroixWidget.routeName,
           path: CroixWidget.routePath,
           builder: (context, params) => gateCroix(const CroixWidget()),
+        ),
+        FFRoute(
+          name: communityStoryRouteName,
+          path: communityStoryPath,
+          builder: (context, params) {
+            final storyId = params.state.uri.queryParameters['story'];
+            return CommunityStoryViewer(
+              key: ValueKey(storyId),
+              initialStoryId: storyId,
+              shareUri: communityStoryShareUri,
+              onClose: () {
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.goNamed(HomeWidget.routeName);
+                }
+              },
+            );
+          },
         ),
         FFRoute(
           name: YoutubeWidget.routeName,

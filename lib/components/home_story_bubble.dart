@@ -16,6 +16,7 @@ class HomeStoryBubble extends StatelessWidget {
     required this.child,
     this.viewed,
     this.storyCount = 1,
+    this.faceDiameter = diameter,
     this.onTap,
   });
 
@@ -26,6 +27,7 @@ class HomeStoryBubble extends StatelessWidget {
   /// Null for the loading and retry slots, which have no reading state.
   final bool? viewed;
   final int storyCount;
+  final double faceDiameter;
   final VoidCallback? onTap;
   final Widget child;
 
@@ -68,7 +70,7 @@ class HomeStoryBubble extends StatelessWidget {
             padding: EdgeInsets.all(tokens.spacing.xs),
             child: SizedBox.square(
               key: ValueKey('$id-circle'),
-              dimension: diameter,
+              dimension: faceDiameter,
               child: Stack(
                 fit: StackFit.expand,
                 clipBehavior: Clip.none,
@@ -169,6 +171,7 @@ class HomeStoryCover extends StatelessWidget {
     this.label,
     required this.illustration,
     this.backgroundGradient,
+    this.captionHorizontalInset,
     this.thumbnailUrl = '',
   });
 
@@ -176,6 +179,7 @@ class HomeStoryCover extends StatelessWidget {
   final String? label;
   final Widget illustration;
   final Gradient? backgroundGradient;
+  final double? captionHorizontalInset;
   final String thumbnailUrl;
 
   @override
@@ -212,7 +216,10 @@ class HomeStoryCover extends StatelessWidget {
             alignment: Alignment.bottomCenter,
             child: Padding(
               padding: EdgeInsets.fromLTRB(
-                  tokens.spacing.sm, 0, tokens.spacing.sm, tokens.spacing.sm),
+                  captionHorizontalInset ?? tokens.spacing.sm,
+                  0,
+                  captionHorizontalInset ?? tokens.spacing.sm,
+                  tokens.spacing.sm),
               child: DecoratedBox(
                 key: ValueKey('$id-caption'),
                 decoration: BoxDecoration(

@@ -211,6 +211,8 @@ void main() {
                   sections: [
                     HomeFeatureSection(
                       stories: HomeStoriesRail(
+                        onPublish: () {},
+                        onCommunity: () {},
                         loading: false,
                         loadFailed: false,
                         onRetry: () {},
@@ -285,6 +287,14 @@ void main() {
           final draws = find.byKey(const ValueKey('home-draws-gradient-card'));
           expect(find.byType(BingoStoryButton).hitTestable(), findsOneWidget);
           expect(find.byType(YoutubeStoryButton).hitTestable(), findsOneWidget);
+          final railBounds = tester.getRect(stories);
+          final addBounds = tester
+              .getRect(find.byKey(const ValueKey('community-add-button')));
+          final communityBounds = tester
+              .getRect(find.byKey(const ValueKey('community-story-circle')));
+          expect(
+              addBounds.width, greaterThanOrEqualTo(kMinInteractiveDimension));
+          expect(communityBounds.right, lessThanOrEqualTo(railBounds.right));
           expect(tester.getBottomLeft(stories).dy,
               lessThanOrEqualTo(tester.getTopLeft(hero).dy));
           final strings = FFLocalizations(Locale(language));

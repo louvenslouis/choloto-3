@@ -55,3 +55,8 @@ exports.onAssistantReplyCreated = notifications
   .onCreate(member.onAssistantReplyCreated);
 exports.onAccountActivated = notifications.document("user/{userId}")
   .onUpdate(member.onAccountActivated);
+
+const {createCommunityStories} = require("./community_stories");
+exports.communityStories = functions.region("northamerica-northeast1")
+  .runWith({memory: "256MB", timeoutSeconds: 30, maxInstances: 10})
+  .https.onCall(createCommunityStories({firestore: admin.firestore()}));

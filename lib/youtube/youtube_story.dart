@@ -5,7 +5,7 @@ import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
 import '/stories/story_viewer_shell.dart';
 import 'dart:async';
-import 'dart:ui';
+import '/stories/story_backdrop.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -380,30 +380,14 @@ class _YoutubeStoryBackdrop extends StatelessWidget {
     final theme = FlutterFlowTheme.of(context);
     if (imageUrl.isEmpty) return ColoredBox(color: theme.primaryBackground);
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: 22.0, sigmaY: 22.0),
-          child: Transform.scale(
-            scale: 1.16,
-            child: CachedNetworkImage(
-              imageUrl: imageUrl,
-              fit: BoxFit.cover,
-              fadeInDuration: const Duration(milliseconds: 180),
-              placeholder: (_, __) => ColoredBox(
-                color: theme.secondaryBackground,
-              ),
-              errorWidget: (_, __, ___) => ColoredBox(
-                color: theme.primaryBackground,
-              ),
-            ),
-          ),
-        ),
-        ColoredBox(
-          color: theme.primaryBackground.withValues(alpha: 0.72),
-        ),
-      ],
+    return StoryBackdrop(
+      artwork: CachedNetworkImage(
+        imageUrl: imageUrl,
+        fit: BoxFit.cover,
+        fadeInDuration: const Duration(milliseconds: 180),
+        placeholder: (_, __) => ColoredBox(color: theme.secondaryBackground),
+        errorWidget: (_, __, ___) => ColoredBox(color: theme.primaryBackground),
+      ),
     );
   }
 }

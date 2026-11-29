@@ -92,6 +92,8 @@ void main() {
 
   testWidgets('reading a story changes its chip rim and preserves both actions',
       (tester) async {
+    var publishTaps = 0;
+    var communityTaps = 0;
     var bingoTaps = 0;
     var youtubeTaps = 0;
     const locale = Locale('fr');
@@ -104,6 +106,8 @@ void main() {
         child: HomeStoriesRail(
           loading: false,
           loadFailed: false,
+          onPublish: () => publishTaps++,
+          onCommunity: () => communityTaps++,
           onRetry: () {},
           stories: [
             BingoStoryButton(
@@ -118,7 +122,8 @@ void main() {
       double captionInset(String id) =>
           tester.getBottomLeft(find.byKey(ValueKey('$id-circle'))).dy -
           tester.getBottomLeft(find.byKey(ValueKey('$id-caption'))).dy;
-      expect(captionInset('bingo-story'), captionInset('youtube-story'));
+      expect(captionInset('community-story'), captionInset('youtube-story'));
+      expect(find.byKey(const ValueKey('bingo-story-caption')), findsNothing);
       for (final id in ['bingo-story', 'youtube-story']) {
         expect(tester.getRect(find.byKey(ValueKey('$id-bevel'))),
             tester.getRect(find.byKey(ValueKey('$id-circle'))));
@@ -135,9 +140,25 @@ void main() {
                   find.bySemanticsLabel(strings.getText('bingo_story_open')))
               .value,
           '${strings.getText(viewed ? 'home_story_seen' : 'home_story_unseen')}, 2');
+      final ids = [
+        'community-add',
+        'bingo-story',
+        'youtube-story',
+        'community-story'
+      ];
+      final positions = [
+        for (final id in ids)
+          tester.getTopLeft(find.byKey(ValueKey('$id-button'))).dx,
+      ];
+      expect(positions, orderedEquals(positions.toList()..sort()));
+      await tester.tap(find.bySemanticsLabel(strings.getText('community_add')));
+      await tester
+          .tap(find.bySemanticsLabel(strings.getText('community_title')));
       await tester.tap(find.byKey(const ValueKey('bingo-story-button')));
       await tester.tap(find.byKey(const ValueKey('youtube-story-button')));
     }
+    expect(publishTaps, 2);
+    expect(communityTaps, 2);
     expect(bingoTaps, 2);
     expect(youtubeTaps, 2);
     expect(tester.takeException(), isNull);
@@ -163,6 +184,8 @@ void main() {
               child: HomeStoriesRail(
                 loading: false,
                 loadFailed: false,
+                onPublish: () {},
+                onCommunity: () {},
                 onRetry: () {},
                 stories: const [
                   Center(
@@ -218,6 +241,8 @@ void main() {
           stories: const [],
           loading: true,
           loadFailed: false,
+          onPublish: () {},
+          onCommunity: () {},
           onRetry: () {},
         ),
       ),
@@ -240,6 +265,8 @@ void main() {
           stories: const [],
           loading: false,
           loadFailed: true,
+          onPublish: () {},
+          onCommunity: () {},
           onRetry: () => retried = true,
         ),
       ),
@@ -257,7 +284,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('stories rail stays hidden when there is no active story',
+  testWidgets(
+      'publishing and community remain available without Bingo or YouTube',
       (tester) async {
     await tester.pumpWidget(
       _app(
@@ -267,12 +295,15 @@ void main() {
           stories: const [],
           loading: false,
           loadFailed: false,
+          onPublish: () {},
+          onCommunity: () {},
           onRetry: () {},
         ),
       ),
     );
 
-    expect(find.byKey(const ValueKey('home-stories-rail')), findsNothing);
+    expect(find.byKey(const ValueKey('community-add-button')), findsOneWidget);
+    expect(find.text('Community'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

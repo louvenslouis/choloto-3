@@ -1,5 +1,6 @@
+import 'package:firebase_auth/firebase_auth.dart';
+
 import '/app_state.dart';
-import '/auth/firebase_auth/auth_util.dart';
 import '/backend/backend.dart';
 
 enum BingoReaction { positive, negative }
@@ -59,81 +60,113 @@ Future<BingoReaction?> toggleCurrentBingoReaction(
   return update.reaction;
 }
 
+// Resolve Firebase's restored session before starting an anonymous session on
+// a guest's first vote. Concurrent taps share that authentication request.
+Future<User>? _pendingVoter;
+
+Future<User> _resolveVoter() async {
+  final auth = FirebaseAuth.instance;
+  final restored = await auth.authStateChanges().first;
+  final user = restored ?? (await auth.signInAnonymously()).user;
+  if (user == null) throw const BingoReactionUnavailableException();
+  return user;
+}
+
+Future<BingoReactionUpdate> loadBingoReaction(
+    DocumentReference bingo, String uid) async {
+  final votes = bingo.collection('bingostats');
+  const server = GetOptions(source: Source.server);
+  final canonical = await votes.doc(uid).get(server);
+  if (canonical.data()?['user'] == uid) {
+    return BingoReactionUpdate(
+        reaction: _storedReaction(canonical.data()),
+        reference: canonical.reference);
+  }
+  final legacy = await votes.where('user', isEqualTo: uid).limit(1).get(server);
+  if (legacy.docs.isEmpty) {
+    return const BingoReactionUpdate(reaction: null, reference: null);
+  }
+  final vote = legacy.docs.first;
+  return BingoReactionUpdate(
+      reaction: _storedReaction(vote.data()), reference: vote.reference);
+}
+
+BingoReaction? _storedReaction(Map<String, dynamic>? vote) =>
+    switch (vote?['gain']) {
+      true => BingoReaction.positive,
+      false => BingoReaction.negative,
+      _ => null,
+    };
+
 Future<BingoReactionUpdate> toggleBingoReaction({
   required BingoStruct bingo,
   required BingoReaction requestedReaction,
   bool updateCurrentState = false,
 }) async {
-  final bingoReference = bingo.doc;
-  final userReference = currentUserReference;
+  final publication = bingo.doc;
+  if (publication == null) throw const BingoReactionUnavailableException();
+  final voter = await (_pendingVoter ??=
+      _resolveVoter().whenComplete(() => _pendingVoter = null));
+  final uid = voter.uid;
+  final profile = UserRecord.collection.doc(uid);
+  await maybeCreateUser(voter, userRecordOverride: profile);
 
-  if (bingoReference == null ||
-      userReference == null ||
-      currentUserUid.isEmpty) {
-    throw const BingoReactionUnavailableException();
+  // Released versions used auto-IDs. Resolve the owner's existing document
+  // even when this device has no cached vote for the publication.
+  final saved = await loadBingoReaction(publication, uid);
+  final canonical = publication.collection('bingostats').doc(uid);
+  final update = await publication.firestore
+      .runTransaction<BingoReactionUpdate>((tx) async {
+    var ref = canonical;
+    var snapshot = await tx.get(ref);
+    final legacy = saved.reference;
+    if (!snapshot.exists && legacy != null && legacy.path != canonical.path) {
+      final legacyRef = canonical.parent.doc(legacy.id);
+      final existing = await tx.get(legacyRef);
+      if (existing.exists) {
+        ref = legacyRef;
+        snapshot = existing;
+      }
+    }
+    final data = snapshot.data();
+    if (snapshot.exists && data?['user'] != uid) {
+      throw const BingoReactionUnavailableException();
+    }
+    final previous = _storedReaction(data);
+    // A repeated tap deselects only the vote actually shown to this user.
+    final removing = bingoReactionFromState(bingo) == requestedReaction &&
+        bingo.refGain == ref;
+    final next = removing
+        ? (previous == requestedReaction ? null : previous)
+        : requestedReaction;
+    if (next != previous) {
+      if (next == null) {
+        tx.delete(ref);
+      } else {
+        tx.set(
+            ref,
+            createBingostatsRecordData(
+                user: uid, gain: next == BingoReaction.positive),
+            SetOptions(merge: true));
+      }
+      tx.update(profile, {
+        for (final delta
+            in bingoReactionCounterDeltas(previous: previous, next: next)
+                .entries)
+          'userStats.${delta.key}': FieldValue.increment(delta.value),
+      });
+    }
+    return BingoReactionUpdate(
+        reaction: next, reference: next == null ? null : ref);
+  });
+  if (updateCurrentState &&
+      FFAppState().bingo.doc == publication &&
+      FirebaseAuth.instance.currentUser?.uid == uid) {
+    FFAppState().updateBingoStruct((value) => value
+      ..gagner = update.reaction == null
+          ? null
+          : update.reaction == BingoReaction.positive
+      ..refGain = update.reference);
   }
-
-  final previousReaction = bingoReactionFromState(bingo);
-  final nextReaction =
-      previousReaction == requestedReaction ? null : requestedReaction;
-  final previousReference = bingo.refGain;
-  final batch = FirebaseFirestore.instance.batch();
-  DocumentReference? nextReference = previousReference;
-
-  if (previousReference == null) {
-    nextReference = BingostatsRecord.createDoc(bingoReference);
-    batch.set(
-      nextReference,
-      createBingostatsRecordData(
-        user: currentUserUid,
-        gain: nextReaction == BingoReaction.positive,
-      ),
-    );
-  } else if (nextReaction == null) {
-    batch.delete(previousReference);
-    nextReference = null;
-  } else {
-    batch.update(
-      previousReference,
-      createBingostatsRecordData(
-        gain: nextReaction == BingoReaction.positive,
-      ),
-    );
-  }
-
-  final counterDeltas = bingoReactionCounterDeltas(
-    previous: previousReaction,
-    next: nextReaction,
-  );
-  batch.update(
-    userReference,
-    createUserRecordData(
-      userStats: createUserStatsStruct(
-        fieldValues: {
-          for (final entry in counterDeltas.entries)
-            entry.key: FieldValue.increment(entry.value),
-        },
-        clearUnsetFields: false,
-      ),
-    ),
-  );
-
-  await batch.commit();
-
-  if (updateCurrentState && FFAppState().bingo.doc == bingoReference) {
-    FFAppState().updateBingoStruct(
-      (value) => value
-        ..gagner = switch (nextReaction) {
-          BingoReaction.positive => true,
-          BingoReaction.negative => false,
-          null => null,
-        }
-        ..refGain = nextReference,
-    );
-  }
-
-  return BingoReactionUpdate(
-    reaction: nextReaction,
-    reference: nextReference,
-  );
+  return update;
 }

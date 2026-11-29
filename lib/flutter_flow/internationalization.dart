@@ -1000,6 +1000,16 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'cr': 'Antre nan VIP',
       'en': 'Open VIP',
     },
+    'community_title': {
+      'fr': 'Communauté',
+      'cr': 'Kominote',
+      'en': 'Community',
+    },
+    'community_add': {
+      'fr': 'Publier un statut',
+      'cr': 'Pibliye yon estati',
+      'en': 'Post a status',
+    },
     'home_story_seen': {
       'fr': 'Déjà vue',
       'cr': 'Deja wè',
@@ -1854,6 +1864,11 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'fr': 'Je n’ai pas joué, j’ai raté ma chance',
       'cr': 'Mwen pa t jwe, mwen rate chans mwen',
       'en': 'I didn’t play and missed my chance',
+    },
+    'bingo_reaction_login': {
+      'fr': 'Connectez-vous pour enregistrer votre réaction.',
+      'en': 'Sign in to save your reaction.',
+      'cr': 'Konekte pou anrejistre reyaksyon ou.',
     },
     'bingo_story_reaction_error': {
       'fr': 'Impossible d’enregistrer votre réaction pour le moment.',

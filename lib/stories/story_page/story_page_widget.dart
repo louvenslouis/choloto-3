@@ -267,10 +267,7 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
                   _goToPage(next);
                 },
                 child: Stack(fit: StackFit.expand, children: [
-                  BingoStoryBottomGlow(
-                    backgroundColor:
-                        FlutterFlowTheme.of(context).secondaryBackground,
-                  ),
+                  const BingoStoryBackdrop(),
                   BingoShareableStory(
                     key: Key('story_bingo_${index}_of_$storyCount'),
                     result: result,
