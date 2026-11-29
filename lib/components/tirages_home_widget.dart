@@ -8,6 +8,7 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/settings/device_preferences.dart';
+import '/tirages/tirages/draw_share_button.dart';
 import 'draw_result_chip.dart';
 import 'tirages_home_model.dart';
 export 'tirages_home_model.dart';
@@ -259,6 +260,17 @@ class _DrawSurfaceState extends State<_DrawSurface>
             EdgeInsets.symmetric(horizontal: horizontal, vertical: vertical),
         child: Builder(
           builder: (context) {
+            final period = switch (record?.periode.trim().toLowerCase()) {
+              'midi' => strings.getText('home_draw_midday'),
+              'soir' => strings.getText('home_draw_evening'),
+              _ => record?.periode ?? '',
+            };
+            final values = record == null
+                ? const <String>[]
+                : List.generate(
+                    record.numeros.length.clamp(3, widget.maxNumbers),
+                    (i) =>
+                        valueOrDefault(record.numeros.elementAtOrNull(i), '-'));
             final subtitle = record == null
                 ? (snapshot.connectionState != ConnectionState.done
                     ? ''
@@ -266,23 +278,21 @@ class _DrawSurfaceState extends State<_DrawSurface>
                         ? 'home_draw_unavailable'
                         : 'home_draw_empty'))
                 : [
-                    if (record.periode.isNotEmpty)
-                      switch (record.periode.trim().toLowerCase()) {
-                        'midi' => strings.getText('home_draw_midday'),
-                        'soir' => strings.getText('home_draw_evening'),
-                        _ => record.periode,
-                      },
+                    if (period.isNotEmpty) period,
                     if (record.hasDate())
                       dateTimeFormat('MMMd', record.date,
                           locale: strings.languageCode),
                   ].join(' · ');
             final identity = Row(
               children: [
-                Image.asset(widget.asset,
-                    width: logoSize,
-                    height: logoSize,
-                    fit: BoxFit.contain,
-                    excludeFromSemantics: true),
+                DrawShareButton(
+                  market: widget.title,
+                  logo: widget.asset,
+                  size: logoSize,
+                  period: period,
+                  date: record?.date,
+                  numbers: values,
+                ),
                 SizedBox(width: spacing),
                 Expanded(
                   child: Column(
@@ -328,7 +338,7 @@ class _DrawSurfaceState extends State<_DrawSurface>
               ]);
             }
 
-            final count = record.numeros.length.clamp(3, widget.maxNumbers);
+            final count = values.length;
             final textScale = MediaQuery.textScalerOf(context);
             final chipSize = math.max(
               wide
@@ -345,8 +355,7 @@ class _DrawSurfaceState extends State<_DrawSurface>
                   _ResultChip(
                     arrival: _arrival,
                     index: i,
-                    value:
-                        valueOrDefault(record.numeros.elementAtOrNull(i), '-'),
+                    value: values[i],
                     size: chipSize,
                   ),
               ],
@@ -365,7 +374,7 @@ class _DrawSurfaceState extends State<_DrawSurface>
                     children: [
                       identity,
                       SizedBox(height: tokens.spacing.sm),
-                      numbers
+                      Align(alignment: Alignment.centerRight, child: numbers)
                     ],
                   );
           },
@@ -390,7 +399,7 @@ class _ResultChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chip = DrawResultChip.ball(
+    final chip = ElasticDrawBall(
       key: const ValueKey('home-result-chip'),
       value: value,
       size: size,

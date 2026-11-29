@@ -82,6 +82,7 @@ void main() {
             ]);
     await pumpDraws(tester);
     expect(find.byKey(const ValueKey('home-result-chip')), findsNWidgets(7));
+    expect(find.byTooltip('Share this draw'), findsNWidgets(2));
     for (final number in ['007', '04', '-', '516', '09', '32', '0123']) {
       expect(find.text(number), findsOneWidget);
     }
@@ -91,6 +92,21 @@ void main() {
     expect(tester.getBottomLeft(dates.last).dy,
         lessThan(tester.getTopLeft(find.text('0123')).dy));
     expect(tester.getTopRight(find.text('0123')).dx, lessThan(320));
+    final share = find.byTooltip('Share this draw').last;
+    final logo = find.descendant(of: share, matching: find.byType(Image));
+    expect(tester.getRect(share), tester.getRect(logo));
+    await tester.tapAt(tester.getTopLeft(logo) + const Offset(3, 3));
+    await tester.pump();
+    final preview = find.byType(Dialog);
+    expect(find.descendant(of: preview, matching: find.text('0123')),
+        findsOneWidget);
+    expect(
+        find.descendant(of: preview, matching: find.text('007')), findsNothing);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byType(CloseButton));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(preview, findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -132,6 +148,7 @@ void main() {
     expect(find.text('No results'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.byKey(const ValueKey('home-result-chip')), findsNothing);
+    expect(find.byTooltip('Share this draw'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -160,6 +177,14 @@ void main() {
 
     await render();
     expect(motion('421').isIdentity(), isTrue);
+    final first = find.text('421');
+    final width = tester.getRect(first).width;
+    await tester.tap(first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.getRect(first).width, greaterThan(width * 1.15));
+    expect(motion('421').isIdentity(), isTrue);
+    await tester.pumpAndSettle();
     model.florida = Future.value([draw(17, '516')]);
     await render();
     expect(motion('516').isIdentity(), isFalse);

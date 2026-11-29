@@ -3,6 +3,10 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:choloto/components/illustrated_page_header.dart';
+import 'package:choloto/components/poster_share.dart';
+// ignore: depend_on_referenced_packages
+import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
+import 'package:image/image.dart' as image;
 import 'package:choloto/backend/schema/resultats_record.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
@@ -39,6 +43,24 @@ class _SignedOutAuth extends FirebaseAuthPlatform {
       this;
   @override
   Stream<UserPlatform?> authStateChanges() => Stream.value(null);
+}
+
+class _DrawShareSheet extends SharePlatform {
+  Uint8List? bytes;
+
+  @override
+  Future<ShareResult> shareXFiles(List<XFile> files,
+      {String? subject,
+      String? text,
+      Rect? sharePositionOrigin,
+      List<String>? fileNameOverrides}) async {
+    expect(files.single.mimeType, 'image/jpeg');
+    expect(fileNameOverrides!.single, endsWith('.jpg'));
+    expect(subject, contains('Floride · Soir'));
+    expect(sharePositionOrigin?.isEmpty, false);
+    bytes = await files.single.readAsBytes();
+    return const ShareResult('', ShareResultStatus.dismissed);
+  }
 }
 
 class _TestFonts extends Fake implements AssetManifest {
@@ -275,6 +297,73 @@ void main() {
       }
     }
   }
+
+  testWidgets('the selected draw shares its dated four-ball JPEG',
+      (tester) async {
+    final sheet = _DrawShareSheet();
+    final previous = SharePlatform.instance;
+    SharePlatform.instance = sheet;
+    addTearDown(() => SharePlatform.instance = previous);
+    _setViewport(tester, const Size(390, 844), Brightness.dark);
+    await tester.pumpWidget(
+        _app(page: _page(results: _results.take(2).toList(), hasMore: false)));
+    await tester.pumpAndSettle();
+    final share = find.byTooltip('Partager ce tirage').at(1);
+    final logo = find.descendant(of: share, matching: find.byType(Image));
+    final badge =
+        find.descendant(of: share, matching: find.byIcon(Icons.share_rounded));
+    expect(tester.getRect(share), tester.getRect(logo));
+    expect(tester.getCenter(badge).dx, greaterThan(tester.getCenter(logo).dx));
+    expect(tester.getCenter(badge).dy, greaterThan(tester.getCenter(logo).dy));
+    await tester.tap(badge);
+    await tester.pump();
+    final dialog = find.byType(Dialog);
+    for (final value in ['Floride', '516', '23', '09', '32']) {
+      expect(find.descendant(of: dialog, matching: find.text(value)),
+          findsOneWidget);
+    }
+    expect(
+        find.descendant(of: dialog, matching: find.text('427')), findsNothing);
+    expect(find.descendant(of: dialog, matching: find.textContaining('2026')),
+        findsOneWidget);
+    final send = find.byType(PosterShareButton);
+    for (var i = 0; i < 150 && send.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(sheet.bytes, isNull);
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    final bytes = sheet.bytes!;
+    expect(image.decodeJpg(bytes)!.width, 1080);
+    if (_exportDir.isNotEmpty) {
+      await tester.runAsync(() async {
+        await Directory(_exportDir).create(recursive: true);
+        await File('$_exportDir/tirage-floride.jpg').writeAsBytes(bytes);
+      });
+    }
+  });
+
+  testWidgets('tapping a history result springs only that ball',
+      (tester) async {
+    _setViewport(tester, const Size(390, 844), Brightness.dark);
+    await tester.pumpWidget(_app(page: _page()));
+    await tester.pumpAndSettle();
+    final ball = find.text('427');
+    final neighbour = find.text('18').first;
+    final width = tester.getRect(ball).width;
+    final adjacent = tester.getRect(neighbour);
+    await tester.tap(ball);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.getRect(ball).width, greaterThan(width * 1.15));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getRect(ball).width, lessThan(width * .94));
+    expect(tester.getRect(neighbour), adjacent);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(ball).width, closeTo(width, .01));
+  });
 
   testWidgets('refresh and pagination stay reachable with large text',
       (tester) async {

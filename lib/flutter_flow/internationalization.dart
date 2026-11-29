@@ -433,6 +433,16 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'cr': 'Pataje kat BINGO a',
       'en': 'Share the BINGO card',
     },
+    'draw_share_result': {
+      'fr': 'Partager ce tirage',
+      'cr': 'Pataje tiraj sa a',
+      'en': 'Share this draw',
+    },
+    'draw_share_error': {
+      'fr': 'Impossible de partager ce tirage pour le moment.',
+      'cr': 'Nou pa ka pataje tiraj sa a pou kounye a.',
+      'en': 'This draw could not be shared right now.',
+    },
     'bingo_share_error': {
       'fr': 'Impossible de partager la carte BINGO pour le moment.',
       'cr': 'Nou pa kapab pataje kat BINGO a kounye a.',

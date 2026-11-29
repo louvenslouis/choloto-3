@@ -61,7 +61,7 @@ Dans Compte, le téléphone et la date de naissance sont modifiables depuis les 
 
 ## Page Tirages
 
-L’en-tête saphir réunit le titre et le bouton d’actualisation à gauche. Chaque date ouvre un panneau de lecture. À gauche du résultat figurent le logo du marché, son nom et la période. À droite, les numéros à deux ou trois chiffres reprennent les mêmes boules jaunes que sur l’accueil. Les logos à lettrage foncé disposent d’un fond clair pour rester lisibles sur le saphir.
+L’en-tête saphir réunit le titre et le bouton d’actualisation à gauche. Chaque date ouvre un panneau de lecture. À gauche du résultat figurent le logo du marché, son nom et la période. À droite, les numéros à deux ou trois chiffres reprennent les mêmes boules jaunes que sur l’accueil. Sur l’accueil et dans l’historique, toute la surface du logo ouvre l’aperçu de partage du tirage choisi. Une pastille jaune avec un pictogramme noir se superpose au coin inférieur droit du logo. Le JPEG réunit le marché, la période et la date disponibles, les boules dans leur ordre de publication et la signature CHOLOTO. Les logos à lettrage foncé disposent d’un fond clair pour rester lisibles sur le saphir.
 
 L’historique se lit de haut en bas sur téléphone. Sur grand écran, les résultats d’une journée occupent deux colonnes et se lisent de gauche à droite. Un texte agrandi peut ramener la grille à une colonne et faire passer les boules sous le nom du marché. L’onglet Tirages reprend la navigation basse ou l’en-tête horizontal de l’accueil selon la largeur. [Page Tirages](../lib/tirages/tirages/tirages_widget.dart) · [Ligne de résultat](../lib/tirages/tirages/tirage_result_row.dart) · [Boule de résultat](../lib/components/draw_result_chip.dart)
 
@@ -107,7 +107,7 @@ Le calendrier donne la priorité à la célébration du jour, ou à la prochaine
 
 - **À l’entrée**, un reflet traverse une fois l’améthyste pendant que la médaille se pose. Un mouvement du pointeur incline légèrement la carte VIP. Sur une story à découvrir, seul le reflet de l’anneau se déplace.
 - **À l’appui**, l’objet d’un raccourci se comprime brièvement. Le libellé et la zone tactile restent en place. Pour une commande à icône, reprendre le focus visible, l’infobulle localisée et la cible de 48 des commandes d’en-tête.
-- **À l’arrivée d’un nouveau tirage**, les boules du marché concerné basculent puis se posent. Le premier affichage est stable. Respecter le réglage système de réduction des animations et conserver la lisibilité de chaque état à l’arrêt.
+- **À l’arrivée d’un nouveau tirage**, les boules du marché concerné basculent puis se posent. Sur l’accueil et dans l’historique, toucher une boule déclenche le même rebond élastique que dans Tchala. Le premier affichage est stable. Respecter le réglage système de réduction des animations et conserver la lisibilité de chaque état à l’arrêt.
 
 ## Réutilisation et vérification
 

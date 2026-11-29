@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'draw_share_button.dart';
 import '/backend/schema/resultats_record.dart';
 import '/components/draw_result_chip.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -56,6 +57,9 @@ class _TirageResultRowState extends State<TirageResultRow> {
       _ => result.periode.trim(),
     };
     final count = result.tirage == 'fl' ? 4 : 3;
+    final numbers = List.generate(
+        count, (i) => valueOrDefault(result.numeros.elementAtOrNull(i), '-'));
+    final logo = 'assets/images/${market?.logo ?? 'CHOLOTO_new_logo'}.png';
     final textScale = MediaQuery.textScalerOf(context);
     return LayoutBuilder(builder: (context, constraints) {
       final wide = constraints.maxWidth >= 520;
@@ -80,24 +84,14 @@ class _TirageResultRowState extends State<TirageResultRow> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: logoSize,
-                    height: logoSize,
-                    padding:
-                        logoNeedsBacking ? EdgeInsets.all(spacing.xs) : null,
-                    decoration: logoNeedsBacking
-                        ? BoxDecoration(
-                            color: theme.designToken.home.mutedText,
-                            borderRadius: BorderRadius.circular(
-                                theme.designToken.radius.sm),
-                          )
-                        : null,
-                    child: Image.asset(
-                      'assets/images/${market?.logo ?? 'CHOLOTO_new_logo'}.png',
-                      fit: BoxFit.contain,
-                      excludeFromSemantics: true,
-                    ),
-                  ),
+                  DrawShareButton(
+                      market: title,
+                      logo: logo,
+                      size: logoSize,
+                      period: period,
+                      date: result.date,
+                      numbers: numbers,
+                      logoNeedsBacking: logoNeedsBacking),
                   SizedBox(width: wide ? spacing.md : spacing.sm),
                   Flexible(
                     child: Column(
@@ -138,10 +132,9 @@ class _TirageResultRowState extends State<TirageResultRow> {
                 spacing: wide ? spacing.sm : spacing.xs,
                 runSpacing: spacing.xs,
                 children: [
-                  for (var i = 0; i < count; i++)
-                    DrawResultChip.ball(
-                      value: valueOrDefault(
-                          result.numeros.elementAtOrNull(i), '-'),
+                  for (final number in numbers)
+                    ElasticDrawBall(
+                      value: number,
                       size: chipSize,
                     ),
                 ],

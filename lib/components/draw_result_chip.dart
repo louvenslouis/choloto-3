@@ -68,6 +68,75 @@ class DrawResultChip extends StatelessWidget {
   }
 }
 
+class ElasticDrawBall extends StatefulWidget {
+  const ElasticDrawBall({super.key, required this.value, required this.size});
+
+  final String value;
+  final double size;
+
+  @override
+  State<ElasticDrawBall> createState() => _ElasticDrawBallState();
+}
+
+class _ElasticDrawBallState extends State<ElasticDrawBall>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _hop;
+
+  @override
+  void initState() {
+    super.initState();
+    _hop = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    );
+  }
+
+  bool get _motionEnabled =>
+      !MediaQuery.disableAnimationsOf(context) &&
+      TickerMode.valuesOf(context).enabled;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_motionEnabled && _hop.isAnimating) _hop.reset();
+  }
+
+  @override
+  void dispose() {
+    _hop.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ball = DrawResultChip.ball(value: widget.value, size: widget.size);
+    if (widget.value == '-' || !_motionEnabled) return ball;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onTap: () {
+        if (!_hop.isAnimating) _hop.forward(from: 0);
+      },
+      child: AnimatedBuilder(
+        animation: _hop,
+        child: ball,
+        builder: (context, child) {
+          final t = _hop.value;
+          final spring = math.sin(5 * math.pi * t) * (1 - t) * (1 - t);
+          final stretch = 1 - .32 * spring;
+          final lift = widget.size * .32 * math.max(0.0, -spring);
+          return Transform(
+              alignment: Alignment.bottomCenter,
+              transform: Matrix4.diagonal3Values(1 / stretch, stretch, 1)
+                ..setTranslationRaw(0, -lift, 0),
+              transformHitTests: false,
+              child: child);
+        },
+      ),
+    );
+  }
+}
+
 /// Keeps the number in a single accessible text run. At paint time each digit
 /// follows the tangent of the sphere at its actual position in that run.
 class _SphericalPrint extends SingleChildRenderObjectWidget {
