@@ -4,6 +4,7 @@ import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart' show AccomplissementsWidget, ParametresWidget;
+import '/services/startup_images.dart';
 import '/support/support_text.dart';
 
 class HomeHeaderBrand extends StatelessWidget {
@@ -21,13 +22,12 @@ class HomeHeaderBrand extends StatelessWidget {
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(tokens.radius.sm),
-          child: Image.asset(
-            'assets/images/Logo_Choloto_509.png',
+          child: Image(
+            image: StartupImages.headerLogo(
+                MediaQuery.devicePixelRatioOf(context)),
             key: const ValueKey('home-header-logo'),
             width: logoSize,
             height: logoSize,
-            cacheWidth:
-                (logoSize * MediaQuery.devicePixelRatioOf(context)).ceil(),
             fit: BoxFit.contain,
             excludeFromSemantics: true,
           ),

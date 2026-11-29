@@ -46,6 +46,25 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
   Uint8List? _jpeg;
   final _recentWebPosters = <Object, Uint8List>{};
 
+  Timer? _exportDelay;
+  bool _canPrepareExport = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (kIsWeb) {
+      // Let the live ticket enter before painting a second card for JPEG export.
+      _exportDelay = Timer(const Duration(milliseconds: 500),
+          () => setState(() => _canPrepareExport = true));
+    }
+  }
+
+  @override
+  void dispose() {
+    _exportDelay?.cancel();
+    super.dispose();
+  }
+
   bool get _visible => mounted && widget.active && _route?.isCurrent != false;
 
   @override
@@ -155,11 +174,11 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
       signature = (signature, d.boul, d.tirage, d.periode, d.valeur);
     }
     _setSignature(_visible ? signature : null);
-    if (kIsWeb && _visible && _jpeg == null) {
+    if (_canPrepareExport && _visible && _jpeg == null) {
       unawaited(_prepare());
     }
     return Stack(fit: StackFit.expand, children: [
-      if (_visible && _jpeg == null && (kIsWeb || _sharing))
+      if (_visible && _jpeg == null && (_canPrepareExport || _sharing))
         ExcludeSemantics(
           child: IgnorePointer(
             child: RepaintBoundary(

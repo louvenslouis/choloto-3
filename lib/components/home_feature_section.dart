@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
+import '/services/startup_images.dart';
 import 'home_feature_card.dart';
 import 'home_shortcuts.dart';
 
@@ -56,7 +57,7 @@ class HomeFeatureSection extends StatelessWidget {
         semanticId: 'draws',
         tone: HomeFeatureTone.draws,
         title: strings.getText('home_latest_draws'),
-        assetPath: 'assets/images/home/draw_ticket.webp',
+        assetPath: StartupImages.ticket,
         minHeight: tileHeight,
         onTap: onViewResults,
       );
@@ -64,7 +65,7 @@ class HomeFeatureSection extends StatelessWidget {
         semanticId: 'chance',
         tone: HomeFeatureTone.chance,
         title: strings.getText('afym167o'),
-        assetPath: 'assets/images/home/lucky_cross_3d_x.png',
+        assetPath: StartupImages.cross,
         minHeight: tileHeight,
         onTap: onChance,
       );
@@ -383,7 +384,7 @@ class _VipHeroState extends State<_VipHero> with TickerProviderStateMixin {
                           valueListenable: _aim,
                           builder: (context, aim, _) => HomeRaisedArtwork(
                             lightDirection: aim,
-                            asset: 'assets/images/home/vip_amethyst_medal.webp',
+                            asset: StartupImages.medal,
                             imageKey: const ValueKey('home-vip-medal'),
                             width: artWidth,
                             fallback: Icons.workspace_premium_rounded,

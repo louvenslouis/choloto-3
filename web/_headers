@@ -1,0 +1,8 @@
+/assets/assets/images/*
+  Cache-Control: public, max-age=86400
+
+/assets/assets/audios/bingo_confetti.wav
+  Cache-Control: public, max-age=86400
+
+/assets/assets/jsons/Confetti.json
+  Cache-Control: public, max-age=86400

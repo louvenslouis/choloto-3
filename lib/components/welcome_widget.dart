@@ -1,6 +1,7 @@
 import '/auth/firebase_auth/auth_util.dart';
 import '/auth/email_address.dart';
 import '/backend/backend.dart';
+import '/services/startup_images.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
@@ -324,7 +325,7 @@ class _WelcomeWidgetState extends State<WelcomeWidget> {
                   height: drumHeight,
                   width: drumHeight * .8,
                   child: HomeRaisedArtwork(
-                    asset: 'assets/images/home/lottery_drum.webp',
+                    asset: StartupImages.drum,
                     imageKey: const ValueKey('onboarding-drum'),
                     width: drumHeight * .8,
                     fallback: Icons.casino_outlined,

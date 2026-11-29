@@ -4,6 +4,7 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
 import '/stories/story_viewer_shell.dart';
+import 'dart:async';
 import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -80,6 +81,20 @@ class _YoutubeStoryViewerState extends State<YoutubeStoryViewer>
       duration: widget.storyDuration,
     )..addStatusListener(_onProgressStatusChanged);
     _progressController.forward();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _preloadNextThumbnail();
+    });
+  }
+
+  void _preloadNextThumbnail() {
+    final next = _currentIndex + 1;
+    if (next >= widget.videos.length) return;
+    final url = widget.videos[next].thumbnail;
+    if (url.isEmpty) return;
+    unawaited(precacheImage(CachedNetworkImageProvider(url), context,
+        onError: (_, __) {
+      // The viewer can retry the image when this story is opened.
+    }));
   }
 
   @override
@@ -136,6 +151,7 @@ class _YoutubeStoryViewerState extends State<YoutubeStoryViewer>
       _thumbnailFailed = false;
     });
     _progressController.forward(from: 0.0);
+    _preloadNextThumbnail();
   }
 
   void _showPreviousStory() {

@@ -13,6 +13,7 @@ import '/backend/schema/enums/enums.dart';
 
 import '/auth/base_auth_user_provider.dart';
 
+import '/services/startup_images.dart';
 import '/main.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/lat_lng.dart';
@@ -414,8 +415,8 @@ class FFRoute {
               ? Container(
                   color: Colors.transparent,
                   child: Center(
-                    child: Image.asset(
-                      'assets/images/Logo_Choloto_509.png',
+                    child: Image(
+                      image: StartupImages.logo,
                       width: MediaQuery.sizeOf(context).width * 0.45,
                       fit: BoxFit.contain,
                     ),

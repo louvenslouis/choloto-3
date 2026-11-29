@@ -3,13 +3,14 @@ import 'package:choloto/components/home_feature_section.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
+import 'package:choloto/services/startup_images.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _drawsAsset = 'assets/images/home/draw_ticket.webp';
 const _vipAsset = 'assets/images/home/vip_amethyst_medal.webp';
-const _chanceAsset = 'assets/images/home/lucky_cross_3d_x.png';
+const _chanceAsset = StartupImages.cross;
 
 Widget _testApp({
   required ThemeMode themeMode,

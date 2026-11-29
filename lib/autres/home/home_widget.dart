@@ -3,6 +3,7 @@ import 'dart:async';
 import '/auth/firebase_auth/auth_util.dart';
 import '/autres/bingo/bingo/bingo_dialog.dart';
 import '/autres/bingo/bingo/bingo_story_button.dart';
+import '/autres/bingo/bingo/bingo_screen_confetti.dart';
 import '/backend/backend.dart';
 import '/components/home_feature_section.dart';
 import '/components/home_header_actions.dart';
@@ -49,6 +50,7 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
   DateTime? _latestSubscriptionExpiration;
   bool _homeDialogsReady = false;
   bool _subscriptionReminderHandled = false;
+  bool _refreshingYoutubeStories = false;
   bool _youtubeStoriesLoading = true;
   bool _youtubeStoriesLoadFailed = false;
   bool _youtubeStoriesViewed = false;
@@ -84,6 +86,8 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
     logFirebaseEvent('screen_view', parameters: {'screen_name': 'Home'});
     // On page load action.
     SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      BingoScreenConfetti.warmUp(context);
       unawaited(_initializeBingoStories());
     });
   }
@@ -91,6 +95,7 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    BingoScreenConfetti.releaseWarmup();
     _bingoExpirationTimer?.cancel();
     _subscriptionExpirationTimer?.cancel();
     unawaited(_bingoStoriesSubscription?.cancel());
@@ -370,16 +375,28 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
   }
 
   Future<void> _loadYoutubeStories() async {
-    if (mounted) {
-      safeSetState(() {
-        _youtubeStoriesLoading = true;
-        _youtubeStoriesLoadFailed = false;
-      });
-    }
+    if (!mounted || _refreshingYoutubeStories) return;
+    _refreshingYoutubeStories = true;
+    final now = getCurrentTimestamp;
+    safeSetState(() {
+      _model.youtubeStories = youtubeVideosPublishedWithin(
+        _model.youtubeStories,
+        now: now,
+      );
+      _youtubeStoriesLoading = _model.youtubeStories.isEmpty;
+      _youtubeStoriesLoadFailed = false;
+    });
     try {
       final videos = await loadYoutubeStoryVideos(
         fallbackTitle: FFLocalizations.of(context).getText('ytfallback'),
-        now: getCurrentTimestamp,
+        now: now,
+        onCachedVideos: (cached) {
+          if (!mounted) return;
+          safeSetState(() {
+            _model.youtubeStories = cached;
+            _youtubeStoriesLoading = false;
+          });
+        },
       );
       if (!mounted) {
         return;
@@ -398,6 +415,8 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
           _youtubeStoriesLoadFailed = true;
         });
       }
+    } finally {
+      _refreshingYoutubeStories = false;
     }
   }
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:choloto/backend/schema/structs/youtube_item_struct.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
@@ -132,6 +134,30 @@ void main() {
     expect(cache.videos.map((video) => video.title), [
       'Current fallback video',
     ]);
+  });
+
+  test('home receives the active cached cover while the feed is pending',
+      () async {
+    final now = DateTime.utc(2026, 9, 10, 12);
+    final fresh = _video(title: 'Fresh', publishedAt: now);
+    final cached = _video(
+        title: 'Cached', publishedAt: now.subtract(const Duration(hours: 1)));
+    final expired = _video(
+        title: 'Expired', publishedAt: now.subtract(const Duration(days: 2)));
+    final cache = _MemoryYoutubeStoryCache([expired, cached]);
+    final cover = Completer<List<YoutubeItemStruct>>();
+    final network = Completer<List<YoutubeItemStruct>>();
+    final refresh = loadYoutubeStoryVideos(
+      fallbackTitle: 'Video',
+      now: now,
+      cache: cache,
+      onCachedVideos: cover.complete,
+      publicSource: () => network.future,
+    );
+    expect(await cover.future, [cached]);
+    network.complete([fresh]);
+    expect(await refresh, [fresh]);
+    expect(cache.videos, [fresh]);
   });
 
   test('a recent cache keeps stories visible during a transient outage',

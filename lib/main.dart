@@ -17,12 +17,16 @@ import 'components/home_page_scaffold.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import 'flutter_flow/flutter_flow_util.dart';
 import 'flutter_flow/internationalization.dart';
+import '/services/startup_images.dart';
 import 'services/push_notification_service.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'index.dart';
 
 void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  final binding = WidgetsFlutterBinding.ensureInitialized();
+  unawaited(StartupImages.preload(ImageConfiguration(
+    devicePixelRatio: binding.platformDispatcher.implicitView?.devicePixelRatio,
+  )));
   GoRouter.optionURLReflectsImperativeAPIs = true;
   usePathUrlStrategy();
 

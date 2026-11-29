@@ -1,19 +1,19 @@
+import 'dart:async';
+
 import 'package:audioplayers/audioplayers.dart';
 
-/// One short cue per confetti burst. A late asset load must not play after
-/// the reader has dismissed or replaced this story.
 class BingoConfettiSound {
   BingoConfettiSound({AudioPlayer? player}) : _player = player ?? AudioPlayer();
 
   final AudioPlayer _player;
+  Future<void>? _preparation;
+  Future<void>? _playback;
+  bool _ready = false;
   bool _closed = false;
-  Future<void>? _starting;
 
-  void play() {
-    _starting ??= _start();
-  }
+  Future<void> prepare() => _preparation ??= _prepare();
 
-  Future<void> _start() async {
+  Future<void> _prepare() async {
     try {
       await _player.setAudioContext(AudioContext(
         android: const AudioContextAndroid(
@@ -25,21 +25,34 @@ class BingoConfettiSound {
       ));
       if (_closed) return;
       await _player.setSource(AssetSource('audios/bingo_confetti.wav'));
-      if (!_closed) await _player.resume();
+      _ready = true;
     } on Exception {
-      // The visual celebration remains available when audio is unavailable.
+      // Devices without audio still show the celebration.
     }
   }
 
-  void retryAfterGesture() {} // Only browsers require an activation gesture.
+  void playPrepared() {
+    if (_ready && !_closed) _playback ??= _resume();
+  }
+
+  Future<void> _resume() async {
+    try {
+      await _player.resume();
+    } on Exception {
+      // The audio output can become unavailable between prepare and resume.
+    }
+  }
+
+  bool retryAfterGesture() => false;
 
   Future<void> dispose() async {
     _closed = true;
-    await _starting;
+    await _preparation;
+    await _playback;
     try {
       await _player.dispose();
     } on Exception {
-      // Audio may already be unavailable when closing the reader.
+      // The player can already be unavailable.
     }
   }
 }

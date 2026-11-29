@@ -296,20 +296,43 @@ void main() {
         child: BingoScreenConfetti(
             storyId: story, child: const SizedBox(key: inside)),
       )));
+      await tester.pump(const Duration(milliseconds: 170));
       await tester.pump();
     }
 
     Future<void> replay() async {
       BingoScreenConfetti.replay(tester.element(find.byKey(inside)));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 170));
       await tester.pump();
     }
 
     await show(null);
+    await tester.runAsync(() async {
+      final context = tester.element(find.byKey(inside));
+      await Future.wait([
+        BingoBallBackdrop.preload(context),
+        precacheImage(
+            const AssetImage('assets/images/bingo/story_ticket.webp'), context),
+      ]);
+    });
     expect(impacts, isEmpty);
     await show(1);
     await show(1);
     expect(impacts, ['HapticFeedbackType.lightImpact']);
+    final confetti = find.descendant(
+      of: find.byKey(const ValueKey('bingo-screen-confetti')),
+      matching: find.byType(LottieBuilder),
+    );
+    expect(tester.widget<LottieBuilder>(confetti).controller!.status,
+        AnimationStatus.forward);
+    expect(
+        tester
+            .widgetList<Opacity>(
+                find.ancestor(of: confetti, matching: find.byType(Opacity)))
+            .first
+            .opacity,
+        1);
     await replay();
     await show(2);
     expect(impacts, List.filled(3, 'HapticFeedbackType.lightImpact'));

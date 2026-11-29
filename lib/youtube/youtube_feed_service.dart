@@ -124,6 +124,7 @@ Future<List<YoutubeItemStruct>> loadYoutubeStoryVideos({
   YoutubeVideoSource? publicSource,
   YoutubeVideoSource? firestoreSource,
   YoutubeStoryCacheStore? cache,
+  void Function(List<YoutubeItemStruct>)? onCachedVideos,
 }) async {
   final storyCache = cache ?? SharedPreferencesYoutubeStoryCache();
   final sourceErrors = <Object>[];
@@ -131,6 +132,18 @@ Future<List<YoutubeItemStruct>> loadYoutubeStoryVideos({
     publicSource ?? _loadPublicYoutubeVideos,
     firestoreSource ?? () => _loadFirestoreYoutubeVideos(fallbackTitle),
   ];
+
+  var cachedVideos = <YoutubeItemStruct>[];
+  try {
+    cachedVideos = youtubeVideosPublishedWithin(
+      await storyCache.read(),
+      now: now,
+      window: window,
+    );
+  } catch (error) {
+    sourceErrors.add(error);
+  }
+  if (cachedVideos.isNotEmpty) onCachedVideos?.call(cachedVideos);
 
   for (final source in sources) {
     try {
@@ -155,16 +168,7 @@ Future<List<YoutubeItemStruct>> loadYoutubeStoryVideos({
     }
   }
 
-  try {
-    final cachedVideos = youtubeVideosPublishedWithin(
-      await storyCache.read(),
-      now: now,
-      window: window,
-    );
-    if (cachedVideos.isNotEmpty) return cachedVideos;
-  } catch (error) {
-    sourceErrors.add(error);
-  }
+  if (cachedVideos.isNotEmpty) return cachedVideos;
 
   throw YoutubeFeedLoadException(
     'No active YouTube story could be loaded: ${sourceErrors.join('; ')}',

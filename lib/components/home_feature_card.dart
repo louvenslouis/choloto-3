@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '/services/startup_images.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 
 enum HomeFeatureTone { draws, chance }
@@ -310,11 +311,9 @@ class HomeRaisedArtwork extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final material = FlutterFlowTheme.of(context);
-    final image = ResizeImage.resizeIfNeeded(
-      (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
-      null,
-      AssetImage(asset),
-    );
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final image = StartupImages.artwork(asset, pixelRatio) ??
+        ResizeImage(AssetImage(asset), width: (width * pixelRatio).ceil());
     final blur = (width * .023).clamp(2.0, 8.0);
     Widget face = Image(
       image: image,
