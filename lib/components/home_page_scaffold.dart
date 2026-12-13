@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
+import 'eclat_painter.dart';
 import 'home_header_actions.dart';
 import 'page_header_app_bar.dart';
 
@@ -35,15 +36,12 @@ class HomePageScaffold extends StatelessWidget {
       child: Scaffold(
         key: scaffoldKey,
         backgroundColor: tokens.background.home,
-        floatingActionButton: support,
+        floatingActionButton: showHeader ? null : support,
         body: DecoratedBox(
           key: const ValueKey('home-background-gradient'),
           decoration: BoxDecoration(gradient: tokens.background.homeGradient),
           child: CustomPaint(
-            painter: _HomeSapphireHorizon(
-              color: tokens.home.heroGlow,
-              compact: showHeader,
-            ),
+            painter: EclatPainter(theme, EclatSurface.sky),
             child: SafeArea(
               top: false,
               child: CustomScrollView(
@@ -63,6 +61,8 @@ class HomePageScaffold extends StatelessWidget {
                       title: const HomeHeaderBrand(),
                       actions: [
                         HomeHeaderActions.navigation(context),
+                        SizedBox(width: spacing.sm),
+                        Center(child: support),
                         SizedBox(width: sideInset),
                       ],
                       centerTitle: false,
@@ -72,9 +72,9 @@ class HomePageScaffold extends StatelessWidget {
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(
                         sideInset,
-                        showHeader ? 0 : spacing.md,
+                        showHeader ? spacing.xs : spacing.md,
                         sideInset,
-                        spacing.xl * 2 + spacing.lg),
+                        showHeader ? spacing.lg : spacing.xl * 2 + spacing.lg),
                     sliver: SliverToBoxAdapter(
                       child: Center(
                           child: ConstrainedBox(
@@ -96,47 +96,4 @@ class HomePageScaffold extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The lit edge of a large sapphire disc, cropped above the story rail.
-class _HomeSapphireHorizon extends CustomPainter {
-  const _HomeSapphireHorizon({
-    required this.color,
-    required this.compact,
-  });
-
-  final Color color;
-  final bool compact;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final radius = compact ? size.width.clamp(0.0, 540.0) : 680.0;
-    if (radius == 0) return;
-    final intensity = compact ? .28 : .18;
-    final glow = RadialGradient(
-      radius: .5,
-      colors: [
-        for (final opacity in const [0.0, .02, .18, 1.0, .27, .03, 0.0])
-          color.withValues(alpha: opacity * intensity),
-      ],
-      stops: const [.0, .78, .88, .91, .925, .96, 1.0],
-    );
-    // Use a short ellipse on Web so the light sits behind the stories.
-    final disc = Rect.fromCenter(
-      center: Offset(compact ? -radius * .07 : size.width * .16,
-          compact ? -radius * .38 : -130),
-      width: radius * 2,
-      height: compact ? radius * 1.56 : 540,
-    );
-    canvas.save();
-    canvas.translate(disc.left, disc.top);
-    canvas.scale(disc.width, disc.height);
-    const bounds = Rect.fromLTWH(0, 0, 1, 1);
-    canvas.drawRect(bounds, Paint()..shader = glow.createShader(bounds));
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_HomeSapphireHorizon old) =>
-      old.color != color || old.compact != compact;
 }

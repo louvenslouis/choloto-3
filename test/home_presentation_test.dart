@@ -295,12 +295,19 @@ void main() {
           expect(
               addBounds.width, greaterThanOrEqualTo(kMinInteractiveDimension));
           expect(communityBounds.right, lessThanOrEqualTo(railBounds.right));
-          expect(tester.getBottomLeft(stories).dy,
-              lessThanOrEqualTo(tester.getTopLeft(hero).dy));
+          final spacing = homeTheme.designToken.spacing;
+          expect(
+              tester.getTopLeft(hero).dy - tester.getBottomLeft(stories).dy,
+              greaterThanOrEqualTo(
+                  width < 600 ? spacing.md + spacing.xs : spacing.xl));
           final strings = FFLocalizations(Locale(language));
           expect(
               find.descendant(
-                  of: hero, matching: find.text(strings.getText('covzb0rd'))),
+                  of: hero,
+                  matching: find.text(strings
+                      .getText('covzb0rd')
+                      .replaceFirst('VIP', '')
+                      .trim())),
               findsOneWidget);
           expect(find.byKey(const ValueKey('home-open-vip')).hitTestable(),
               findsOneWidget);
@@ -350,7 +357,35 @@ void main() {
               find.byKey(const ValueKey('home-support-message-count'));
           expect(find.descendant(of: support, matching: badge), findsOneWidget);
           expect(supportRect.center.dx, greaterThan(viewport.width * .8));
-          expect(supportRect.center.dy, greaterThan(viewport.height * .65));
+          if (width < 600) {
+            expect(supportRect.bottom, lessThanOrEqualTo(railBounds.top));
+            expect(
+                supportRect.left,
+                greaterThanOrEqualTo(tester
+                    .getTopRight(
+                        find.byKey(const ValueKey('home-header-actions')))
+                    .dx));
+            final shortcuts =
+                find.byKey(const ValueKey('home-shortcuts-surface'));
+            expect(
+                tester.getTopLeft(shortcuts).dy -
+                    tester.getBottomLeft(draws).dy,
+                closeTo(spacing.md, .01));
+            expect(
+                tester.getTopLeft(draws).dy -
+                    tester.getBottomLeft(drawsCard).dy,
+                greaterThanOrEqualTo(spacing.md - .01));
+            if (width == 390) {
+              expect(
+                  tester.getBottomLeft(shortcuts).dy,
+                  lessThanOrEqualTo(tester
+                      .getTopLeft(find
+                          .byKey(const ValueKey('primary-bottom-navigation')))
+                      .dy));
+            }
+          } else {
+            expect(supportRect.center.dy, greaterThan(viewport.height * .65));
+          }
           if (width < 600) {
             expect(
                 supportRect.bottom,
@@ -371,7 +406,7 @@ void main() {
           } else {
             expect(
                 tester.getTopLeft(drawsCard).dy - tester.getBottomLeft(hero).dy,
-                closeTo(homeTheme.designToken.spacing.lg, 0.01));
+                closeTo(spacing.lg + spacing.xs, 0.01));
           }
           expect(find.text('427'), findsOneWidget);
           expect(find.text('516'), findsOneWidget);

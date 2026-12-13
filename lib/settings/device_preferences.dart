@@ -17,15 +17,18 @@ enum HomeDrawMarket { ny, fl }
 class DevicePreferences extends ChangeNotifier {
   static const _marketKey = 'settings.homeDrawMarket';
   static const _sizeKey = 'settings.readingSize';
+  static const _soundKey = 'settings.soundEffects';
   static const _motionKey = 'settings.reduceMotion';
 
   late SharedPreferences _storage;
   HomeDrawMarket _market = HomeDrawMarket.ny;
   ReadingSize _size = ReadingSize.system;
   bool _reduceMotion = false;
+  bool _soundEffects = false;
 
   HomeDrawMarket get market => _market;
   ReadingSize get size => _size;
+  bool get soundEffects => _soundEffects;
   bool get reduceMotion => _reduceMotion;
 
   void restore(SharedPreferences storage) {
@@ -34,6 +37,7 @@ class DevicePreferences extends ChangeNotifier {
         HomeDrawMarket.ny;
     _size = ReadingSize.values.asNameMap()[storage.get(_sizeKey)] ??
         ReadingSize.system;
+    _soundEffects = storage.get(_soundKey) == true;
     _reduceMotion = storage.get(_motionKey) == true;
   }
 
@@ -50,6 +54,14 @@ class DevicePreferences extends ChangeNotifier {
       throw StateError(_sizeKey);
     }
     _size = value;
+    notifyListeners();
+  }
+
+  Future<void> setSoundEffects(bool value) async {
+    if (!await _storage.setBool(_soundKey, value)) {
+      throw StateError(_soundKey);
+    }
+    _soundEffects = value;
     notifyListeners();
   }
 

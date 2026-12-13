@@ -291,6 +291,25 @@ class _ParametresWidgetState extends State<ParametresWidget> {
                 selected: device.reduceMotion,
                 save: device.setReduceMotion),
           ),
+          SwitchListTile(
+            key: const ValueKey('settings-sound-effects'),
+            activeThumbColor: theme.primary,
+            activeTrackColor: theme.primary.withValues(alpha: .45),
+            secondary: Icon(
+                device.soundEffects
+                    ? Icons.volume_up_rounded
+                    : Icons.volume_off_rounded,
+                color: theme.primary),
+            title: Text(t('settings_sounds'), style: theme.titleMedium),
+            value: device.soundEffects,
+            onChanged: (value) async {
+              try {
+                await device.setSoundEffects(value);
+              } catch (_) {
+                if (mounted) _showMessage('settings_save_error');
+              }
+            },
+          ),
           if (kIsWeb) _webNotifications(),
         ]);
       },

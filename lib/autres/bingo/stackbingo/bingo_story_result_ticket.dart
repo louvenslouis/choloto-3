@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '/backend/schema/structs/data_stack_struct.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
+import '../bingo/bingo_eclat_painter.dart';
 
 /// The numbers remain live text above the unlettered, die-cut ticket.
 class BingoStoryResultTicket extends StatelessWidget {
@@ -50,8 +51,12 @@ class BingoStoryResultTicket extends StatelessWidget {
             dimension: side,
             child: Stack(children: [
               Positioned.fill(
-                child: Image.asset('assets/images/bingo/story_ticket.webp',
-                    fit: BoxFit.contain, excludeFromSemantics: true),
+                child: CustomPaint(
+                  foregroundPainter:
+                      BingoTicketGlints(FlutterFlowTheme.of(context)),
+                  child: Image.asset('assets/images/bingo/story_ticket.webp',
+                      fit: BoxFit.contain, excludeFromSemantics: true),
+                ),
               ),
               Positioned(
                 left: 76 * unit,

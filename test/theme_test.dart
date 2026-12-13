@@ -130,6 +130,14 @@ void main() {
     test('home cards and shortcut colors remain legible on dark surfaces', () {
       final theme = DarkModeTheme();
       final home = theme.designToken.home;
+      final panel = home.eclatPanel.gradient! as LinearGradient;
+      for (final color in panel.colors) {
+        expect(contrast(theme.primaryText, color), greaterThanOrEqualTo(4.5));
+        expect(contrast(home.mutedText, color), greaterThanOrEqualTo(4.5));
+      }
+      for (final color in home.foil) {
+        expect(contrast(theme.onPrimary, color), greaterThanOrEqualTo(4.5));
+      }
       expect(home.panel.gradient, home.surface);
       expect(home.panel.border, Border.all(color: home.panelEdge));
       expect(home.panel.borderRadius,
@@ -167,6 +175,15 @@ void main() {
         final separator = type.pairSeparator(value);
         expect(separator.fontWeight!.value, lessThan(value.fontWeight!.value));
         expect(separator.fontSize, value.fontSize);
+        final number = type.posterNumber(size);
+        expect(number.fontFeatures, value.fontFeatures);
+        expect(number.fontWeight!.value, lessThan(value.fontWeight!.value));
+        expect(number.fontVariations, contains(const FontVariation.width(83)));
+        for (final symbol in ['*', 'X', '×']) {
+          final sign = type.posterSign(number, symbol);
+          expect(sign.fontSize, lessThan(size));
+          expect(sign.color, theme.designToken.vip.goldLight);
+        }
       }
       final name = type.heading(36);
       expect(name.fontFamily, theme.displaySmallFamily);
@@ -179,12 +196,15 @@ void main() {
             greaterThan(type.numeral(32).fontWeight!.value));
         expect(poster.fontVariations, contains(const FontVariation.slant(-10)));
         expect(poster.fontVariations, contains(const FontVariation.width(87)));
-        for (final jewel in FFVipJewel.values) {
-          for (final surface
-              in theme.designToken.vip.titleRibbon(jewel).colors) {
-            expect(contrast(poster.color!, surface), greaterThanOrEqualTo(4.5),
-                reason: jewel.name);
-          }
+        for (final narrow in [true, false]) {
+          final caption =
+              type.predictionTitle(compact: compact, narrow: narrow);
+          expect(caption.fontFamily, theme.titleSmallFamily);
+          expect(caption.color, theme.designToken.vip.goldLight);
+          expect(caption.fontSize, greaterThanOrEqualTo(14));
+          expect(caption.letterSpacing, greaterThan(0));
+          expect(caption.fontVariations!.any((axis) => axis.axis == 'slnt'),
+              isFalse);
         }
       }
     });
@@ -197,11 +217,12 @@ void main() {
         expect(contrast(vip.goldLight, background), greaterThanOrEqualTo(4.5));
       }
       for (final jewel in FFVipJewel.values) {
-        final brightestTextArea =
-            Color.alphaBlend(vip.posterShade(jewel), theme.onDecorative);
-        expect(contrast(theme.primaryText, brightestTextArea),
-            greaterThanOrEqualTo(4.5),
-            reason: jewel.name);
+        for (final background in vip.posterVelvet(jewel).colors) {
+          for (final ink in [theme.primaryText, vip.goldLight]) {
+            expect(contrast(ink, background), greaterThanOrEqualTo(4.5),
+                reason: jewel.name);
+          }
+        }
       }
     });
     test('amethyst VIP actions and card icons remain legible', () {

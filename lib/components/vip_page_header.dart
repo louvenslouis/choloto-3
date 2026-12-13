@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
+import 'eclat_painter.dart';
 import 'home_feature_card.dart';
 
 class VipPageHeader extends StatelessWidget {
@@ -14,6 +15,7 @@ class VipPageHeader extends StatelessWidget {
     required this.inset,
     required this.onProfile,
     this.onBack,
+    this.split = false,
     this.memberName,
     this.badgeName,
     this.memberMedal,
@@ -21,6 +23,7 @@ class VipPageHeader extends StatelessWidget {
 
   final Widget avatar;
   final double inset;
+  final bool split;
   final String? memberName;
   final String? badgeName;
   final Widget? memberMedal;
@@ -50,52 +53,66 @@ class VipPageHeader extends StatelessWidget {
           icon: Icon(icon, size: 19),
         );
 
-    return Container(
-      padding: EdgeInsets.fromLTRB(inset, inset, inset, spacing.sm),
-      decoration: tokens.background.pageHeader(vip: true),
-      child: LayoutBuilder(builder: (context, bounds) {
-        final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-        final width = bounds.maxWidth;
-        final portraitSize = width < 340 ? 48.0 : 56.0;
-        final medalSize = (width * .20).clamp(56.0, 80.0).toDouble();
-        final hasName = name != null && name.isNotEmpty;
-        final artwork = name == null
-            ? SizedBox.square(
-                dimension: medalSize,
-                child: HomeRaisedArtwork(
-                    asset: 'assets/images/home/vip_amethyst_medal.webp',
-                    imageKey: const ValueKey('vip-page-medal'),
-                    width: medalSize,
-                    fallback: Icons.workspace_premium_rounded,
-                    foreground: tokens.vip.goldLight))
-            : memberMedal;
-        final medal = artwork == null
-            ? null
-            : ConstrainedBox(
-                constraints:
-                    BoxConstraints(maxWidth: medalSize, maxHeight: medalSize),
-                child: artwork,
-              );
-        final back = strings.getVariableText(
-            frText: 'Retour', enText: 'Back', crText: 'Retounen');
-        final portrait = Tooltip(
-          message: strings.getText('ey6ffs78'),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-                shape: BoxShape.circle, gradient: tokens.vip.gold),
-            child: Padding(
-              padding: const EdgeInsets.all(1.5),
-              child: Material(
-                shape: const CircleBorder(),
-                color: tokens.vip.felt.colors.last,
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  key: const ValueKey('vip-profile-button'),
-                  onTap: onProfile,
-                  customBorder: const CircleBorder(),
-                  child: SizedBox.square(
-                    dimension: portraitSize,
-                    child: Padding(
+    final upright = split && name != null;
+    return Stack(children: [
+      Positioned.fill(child: IgnorePointer(child: _MemberSilk(split: split))),
+      Padding(
+        padding: EdgeInsets.fromLTRB(
+            inset, upright ? spacing.xl : spacing.sm, inset, spacing.sm),
+        child: LayoutBuilder(builder: (context, bounds) {
+          final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+          final width = bounds.maxWidth;
+          final portraitSize = upright
+              ? 118.0
+              : width < 340
+                  ? 48.0
+                  : 52.0;
+          final medalSize =
+              upright ? 60.0 : (width * .14).clamp(48.0, 72.0).toDouble();
+          final hasName = name != null && name.isNotEmpty;
+          final artwork = name == null
+              ? SizedBox.square(
+                  dimension: medalSize,
+                  child: HomeRaisedArtwork(
+                      asset: 'assets/images/home/vip_amethyst_medal.webp',
+                      imageKey: const ValueKey('vip-page-medal'),
+                      width: medalSize,
+                      fallback: Icons.workspace_premium_rounded,
+                      foreground: tokens.vip.goldLight))
+              : memberMedal;
+          final medal = artwork == null
+              ? null
+              : ConstrainedBox(
+                  constraints:
+                      BoxConstraints(maxWidth: medalSize, maxHeight: medalSize),
+                  child: artwork,
+                );
+          final back = strings.getVariableText(
+              frText: 'Retour', enText: 'Back', crText: 'Retounen');
+          final portrait = Tooltip(
+            message: strings.getText('ey6ffs78'),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                  shape: BoxShape.circle, gradient: tokens.vip.medallion),
+              child: Padding(
+                padding: EdgeInsets.all(upright ? 2 : 1.5),
+                child: Material(
+                  shape: CircleBorder(
+                      side: BorderSide(
+                          width: 2, color: tokens.vip.illustrationInk)),
+                  color: tokens.vip.canopy,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: const ValueKey('vip-profile-button'),
+                    onTap: onProfile,
+                    customBorder: const CircleBorder(),
+                    child: Ink(
+                      width: portraitSize,
+                      height: portraitSize,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: tokens.vip.felt,
+                      ),
                       padding: const EdgeInsets.all(2),
                       child: ExcludeSemantics(child: ClipOval(child: avatar)),
                     ),
@@ -103,89 +120,207 @@ class VipPageHeader extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-        );
-        final identity = Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(
-                hasName ? name : badgeName ?? accountTitle,
-                style: typography
-                    .heading(width >= 340 ? 34 : 30)
-                    .copyWith(color: theme.primaryText),
+          );
+          final identity = Column(
+            crossAxisAlignment:
+                upright ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  hasName ? name : badgeName ?? accountTitle,
+                  textAlign: upright ? TextAlign.center : TextAlign.start,
+                  style: typography
+                      .heading(upright
+                          ? 32
+                          : width >= 340
+                              ? 27
+                              : 24)
+                      .copyWith(color: theme.primaryText),
+                ),
               ),
-            ),
-            if (hasName && badgeName != null) ...[
-              SizedBox(height: spacing.xs),
-              Text(badgeName!,
-                  style: typography.supporting
-                      .copyWith(color: tokens.home.amethystGlow)),
+              if (hasName && badgeName != null) ...[
+                SizedBox(height: spacing.xs),
+                Text(badgeName!,
+                    textAlign: upright ? TextAlign.center : TextAlign.start,
+                    style: typography.supporting.copyWith(
+                        color: tokens.vip.goldLight, letterSpacing: .35)),
+              ],
             ],
-          ],
-        );
-        // Keep the name and badge together when large text needs the full width.
-        final identityBelow = name != null && width / scale < 260;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                if (name != null) ...[
-                  portrait,
-                  SizedBox(width: width < 340 ? spacing.sm : spacing.md),
-                ],
-                if (identityBelow)
-                  const Spacer()
-                else
-                  Expanded(child: identity),
-                if (medal != null) ...[
-                  SizedBox(width: spacing.sm),
-                  if (name == null || badgeName != null)
+          );
+          final seal = medal == null || (name != null && badgeName == null)
+              ? medal
+              : CustomPaint(
+                  key: const ValueKey('vip-medal-frame'),
+                  painter: _MedalEngraving(
+                    base: tokens.vip.illustrationInk,
+                    foil: tokens.vip.champagne,
+                    lavender: tokens.home.amethystGlow,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.all(spacing.sm),
+                    child: medal,
+                  ),
+                );
+          final identityBelow = name != null && width / scale < 260;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment:
+                upright ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+            children: [
+              if (upright) ...[
+                SizedBox(width: double.infinity, height: spacing.xl),
+                Stack(
+                  alignment: Alignment.bottomRight,
+                  children: [
                     CustomPaint(
-                      key: const ValueKey('vip-medal-frame'),
-                      painter: _MedalEngraving(
-                        foil: tokens.vip.goldLight,
-                        lavender: tokens.home.amethystGlow,
-                      ),
+                      painter: _PortraitHalo(
+                          tokens.vip.champagne, tokens.home.amethystGlow),
                       child: Padding(
-                        padding: EdgeInsets.all(
-                            width < 340 ? spacing.sm : spacing.sm + spacing.xs),
-                        child: medal,
+                        padding: EdgeInsets.all(spacing.xl),
+                        child: portrait,
                       ),
-                    )
-                  else
-                    medal,
+                    ),
+                    if (seal != null) seal,
+                  ],
+                ),
+                SizedBox(height: spacing.md),
+                identity,
+                SizedBox(height: spacing.xl),
+              ] else ...[
+                Row(
+                  children: [
+                    if (name != null) ...[
+                      portrait,
+                      SizedBox(width: width < 340 ? spacing.sm : spacing.md),
+                    ],
+                    if (identityBelow)
+                      const Spacer()
+                    else
+                      Expanded(child: identity),
+                    if (seal != null) ...[SizedBox(width: spacing.sm), seal],
+                  ],
+                ),
+                if (identityBelow) ...[
+                  SizedBox(height: spacing.sm),
+                  identity,
                 ],
               ],
-            ),
-            if (identityBelow) ...[
-              SizedBox(height: spacing.sm),
-              identity,
+              if (onBack != null || name == null) ...[
+                SizedBox(height: spacing.sm),
+                Wrap(spacing: spacing.xs, children: [
+                  if (onBack != null)
+                    command('vip-back-button', back, Icons.arrow_back_rounded,
+                        onBack!),
+                  if (name == null)
+                    command('vip-profile-button', strings.getText('ey6ffs78'),
+                        Icons.person_outline_rounded, onProfile),
+                ]),
+              ],
             ],
-            if (onBack != null || name == null) ...[
-              SizedBox(height: spacing.sm),
-              Wrap(spacing: spacing.xs, children: [
-                if (onBack != null)
-                  command('vip-back-button', back, Icons.arrow_back_rounded,
-                      onBack!),
-                if (name == null)
-                  command('vip-profile-button', strings.getText('ey6ffs78'),
-                      Icons.person_outline_rounded, onProfile),
-              ]),
-            ],
-          ],
-        );
-      }),
+          );
+        }),
+      )
+    ]);
+  }
+}
+
+// Dissolve the silk into the page at the sides of the desktop column and
+// below the profile. It never covers the name or intercepts a gesture.
+class _MemberSilk extends StatelessWidget {
+  const _MemberSilk({required this.split});
+  final bool split;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = FlutterFlowTheme.of(context);
+    final vip = theme.designToken.vip;
+    final ink = vip.canopy;
+    final clear = ink.withValues(alpha: 0);
+    final silk = ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) => LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [clear, ink, ink, clear],
+          stops: const [0, .35, .84, 1]).createShader(bounds),
+      child: Image.asset(FFVipMaterials.silkAsset,
+          fit: BoxFit.cover,
+          alignment: split ? const Alignment(.18, 1) : const Alignment(0, .90),
+          excludeFromSemantics: true,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+    );
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) => LinearGradient(
+        colors: [clear, ink, ink, clear],
+        stops: split ? const [0, .18, .82, 1] : const [0, .04, .96, 1],
+      ).createShader(bounds),
+      child: CustomPaint(
+        painter: EclatPainter(theme, EclatSurface.amethyst),
+        child: DecoratedBox(
+            decoration: BoxDecoration(
+                gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [ink, ink.withValues(alpha: .58), clear])),
+            child: silk),
+      ),
     );
   }
 }
 
+// The large desktop portrait echoes the radial engraving on the badge.
+class _PortraitHalo extends CustomPainter {
+  const _PortraitHalo(this.foil, this.light);
+  final Color foil;
+  final Color light;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide / 2;
+    final pen = Paint()
+      ..shader = RadialGradient(
+          colors: [light.withValues(alpha: .34), light.withValues(alpha: 0)],
+          stops: const [.52, 1]).createShader(Offset.zero & size);
+    canvas.drawCircle(center, radius, pen);
+    pen
+      ..shader = null
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .6
+      ..color = foil.withValues(alpha: .4);
+    canvas.drawCircle(center, radius * .70, pen);
+    final rays = Path();
+    for (var i = 0; i < 96; i++) {
+      final angle = 2 * math.pi * i / 96;
+      final start = center + Offset.fromDirection(angle, radius * .75);
+      final end = center +
+          Offset.fromDirection(
+              angle,
+              radius *
+                  (i % 8 == 0
+                      ? .94
+                      : i % 2 == 0
+                          ? .85
+                          : .79));
+      rays.moveTo(start.dx, start.dy);
+      rays.lineTo(end.dx, end.dy);
+    }
+    canvas.drawPath(rays, pen);
+  }
+
+  @override
+  bool shouldRepaint(_PortraitHalo old) =>
+      foil != old.foil || light != old.light;
+}
+
 class _MedalEngraving extends CustomPainter {
-  const _MedalEngraving({required this.foil, required this.lavender});
+  const _MedalEngraving(
+      {required this.foil, required this.lavender, required this.base});
+
+  final Color base;
 
   final Color foil;
   final Color lavender;
@@ -217,14 +352,16 @@ class _MedalEngraving extends CustomPainter {
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.scale(radius);
+    canvas.drawCircle(
+        Offset.zero, .98, Paint()..color = Color.lerp(base, lavender, .12)!);
     pen.strokeWidth = .85 / radius;
-    pen.color = lavender.withValues(alpha: .72);
+    pen.color = foil.withValues(alpha: .74);
     for (var i = 0; i < _strands; i++) {
       canvas.drawPath(_rosette, pen);
       canvas.rotate(2 * math.pi / (_petals * _strands));
     }
     pen.strokeWidth = .65 / radius;
-    pen.color = foil.withValues(alpha: .37);
+    pen.color = foil.withValues(alpha: .58);
     canvas.drawCircle(Offset.zero, 1.035, pen);
     canvas.drawCircle(Offset.zero, 1.08, pen);
     canvas.restore();
@@ -232,7 +369,7 @@ class _MedalEngraving extends CustomPainter {
 
   @override
   bool shouldRepaint(_MedalEngraving old) =>
-      foil != old.foil || lavender != old.lavender;
+      foil != old.foil || lavender != old.lavender || base != old.base;
 }
 
 class VipHeaderAvatar extends StatelessWidget {
@@ -253,16 +390,17 @@ class VipHeaderAvatar extends StatelessWidget {
             .toUpperCase();
     final fallback = initials.isEmpty
         ? Icon(Icons.person_outline_rounded, color: theme.primaryText)
-        : Center(
-            child: Padding(
-            padding: EdgeInsets.all(theme.designToken.spacing.xs),
-            child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(initials,
-                    style: theme.designToken.vip.typography
-                        .heading(24)
-                        .copyWith(color: theme.onDecorative))),
-          ));
+        : LayoutBuilder(
+            builder: (context, bounds) => Center(
+                    child: Padding(
+                  padding: EdgeInsets.all(theme.designToken.spacing.xs),
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(initials,
+                          style: theme.designToken.vip.typography
+                              .heading(bounds.maxWidth >= 96 ? 42 : 22)
+                              .copyWith(color: theme.onDecorative))),
+                )));
     if (photoUrl.isEmpty) return fallback;
     return CachedNetworkImage(
       key: ValueKey(photoUrl),

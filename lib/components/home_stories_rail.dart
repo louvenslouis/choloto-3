@@ -38,67 +38,74 @@ class HomeStoriesRail extends StatelessWidget {
             stories.length + 1 + (loading ? 1 : 0) + (loadFailed ? 1 : 0);
         final addWidth = (constraints.maxWidth - slotWidth * otherSlots)
             .clamp(kMinInteractiveDimension, slotWidth);
-        return ListView(
-          scrollDirection: Axis.horizontal,
-          padding: EdgeInsets.zero,
-          children: [
-            Center(
-                child: HomeStoryBubble(
-              id: 'community-add',
-              faceDiameter: addWidth - tokens.spacing.xs * 2,
-              semanticLabel: strings.getText('community_add'),
-              onTap: onPublish,
-              child: Icon(Icons.add_rounded,
-                  size: tokens.spacing.xl, color: theme.primary),
-            )),
-            ...stories,
-            if (loading)
-              HomeStoryBubble(
-                key: const ValueKey('home-stories-loading'),
-                id: 'story-loading',
-                semanticLabel: strings.getText('ytloading'),
-                child: Icon(Icons.hourglass_empty_rounded,
-                    color: tokens.home.mutedText, size: tokens.spacing.lg),
-              ),
-            if (loadFailed)
-              HomeStoryBubble(
-                key: const ValueKey('home-stories-error'),
-                id: 'story-retry',
-                semanticLabel: strings.getText('story_retry'),
-                onTap: onRetry,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.refresh_rounded,
-                        color: tokens.home.mutedText, size: tokens.spacing.lg),
-                    Padding(
-                      padding:
-                          EdgeInsets.symmetric(horizontal: tokens.spacing.xs),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(strings.getText('story_retry'),
-                            style: theme.labelSmall.copyWith(
-                                color: theme.primaryText,
-                                fontWeight: FontWeight.w700)),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+        final spread =
+            constraints.maxWidth - slotWidth * otherSlots - addWidth >= 0 &&
+                constraints.maxWidth < slotWidth * (otherSlots + 2);
+        final children = <Widget>[
+          Center(
+              child: HomeStoryBubble(
+            id: 'community-add',
+            faceDiameter: addWidth - tokens.spacing.xs * 2,
+            semanticLabel: strings.getText('community_add'),
+            onTap: onPublish,
+            child: Icon(Icons.add_rounded,
+                size: tokens.spacing.xl, color: theme.primary),
+          )),
+          ...stories,
+          if (loading)
             HomeStoryBubble(
-              id: 'community-story',
-              semanticLabel: strings.getText('community_title'),
-              onTap: onCommunity,
-              child: HomeStoryCover(
-                id: 'community-story',
-                label: strings.getText('community_title'),
-                captionHorizontalInset: tokens.spacing.xs / 2,
-                illustration: Icon(Icons.groups_rounded,
-                    size: tokens.spacing.xl, color: tokens.vip.goldLight),
+              key: const ValueKey('home-stories-loading'),
+              id: 'story-loading',
+              semanticLabel: strings.getText('ytloading'),
+              child: Icon(Icons.hourglass_empty_rounded,
+                  color: tokens.home.mutedText, size: tokens.spacing.lg),
+            ),
+          if (loadFailed)
+            HomeStoryBubble(
+              key: const ValueKey('home-stories-error'),
+              id: 'story-retry',
+              semanticLabel: strings.getText('story_retry'),
+              onTap: onRetry,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.refresh_rounded,
+                      color: tokens.home.mutedText, size: tokens.spacing.lg),
+                  Padding(
+                    padding:
+                        EdgeInsets.symmetric(horizontal: tokens.spacing.xs),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(strings.getText('story_retry'),
+                          style: theme.labelSmall.copyWith(
+                              color: theme.primaryText,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        );
+          HomeStoryBubble(
+            id: 'community-story',
+            semanticLabel: strings.getText('community_title'),
+            onTap: onCommunity,
+            child: HomeStoryCover(
+              id: 'community-story',
+              label: strings.getText('community_title'),
+              captionHorizontalInset: tokens.spacing.xs / 2,
+              illustration: Icon(Icons.groups_rounded,
+                  size: tokens.spacing.xl, color: tokens.vip.goldLight),
+            ),
+          ),
+        ];
+        return spread
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: children)
+            : ListView(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.zero,
+                children: children);
       }),
     );
   }

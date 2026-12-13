@@ -12,6 +12,7 @@ import 'auth/firebase_auth/auth_util.dart';
 
 import 'backend/firebase/firebase_config.dart';
 import 'components/home_header_actions.dart';
+import '/services/interface_sounds.dart';
 import '/components/page_header_app_bar.dart';
 import 'components/home_page_scaffold.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -212,7 +213,8 @@ class _MyAppState extends State<MyApp> {
           listenable: preferences,
           builder: (context, _) => MediaQuery(
             data: preferences.applyTo(MediaQuery.of(context)),
-            child: child!,
+            child: InterfaceSounds(
+                enabled: preferences.soundEffects, child: child!),
           ),
         );
       },
@@ -272,11 +274,17 @@ class _NavBarPageState extends State<NavBarPage> {
         _ => HomeWidget(),
       };
 
-  void _selectTab(int index) => safeSetState(() {
-        _currentPage = null;
-        _currentPageName = _tabNames[index];
-        _tabPages[index] ??= _createTab(index);
-      });
+  void _selectTab(int index) {
+    if (_tabNames[index] != _currentPageName) {
+      InterfaceSounds.play(
+          context, index == 2 ? InterfaceCue.vip : InterfaceCue.tab);
+    }
+    safeSetState(() {
+      _currentPage = null;
+      _currentPageName = _tabNames[index];
+      _tabPages[index] ??= _createTab(index);
+    });
+  }
 
   List<BottomNavigationBarItem> _bottomDestinations(
       BuildContext context, Color selectedColor) {
@@ -288,20 +296,37 @@ class _NavBarPageState extends State<NavBarPage> {
           label: FFLocalizations.of(context).getText(destination.label),
           tooltip: '',
           icon: destination.icon,
-          activeIcon: Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: tokens.spacing.sm + tokens.spacing.xs,
-              vertical: tokens.spacing.xs,
-            ),
-            decoration: BoxDecoration(
-              color: selectedColor,
-              borderRadius: BorderRadius.circular(tokens.radius.sm),
-            ),
-            child: IconTheme.merge(
-              data: IconThemeData(color: theme.onPrimary),
-              child: destination.icon,
-            ),
-          ),
+          activeIcon: TweenAnimationBuilder<double>(
+              key: ValueKey('nav-pop-${destination.label}'),
+              duration: const Duration(milliseconds: 320),
+              curve: Curves.easeOutBack,
+              tween: Tween(
+                  begin: MediaQuery.disableAnimationsOf(context) ? 1.0 : .82,
+                  end: 1.0),
+              builder: (context, value, child) => Transform.scale(
+                  scale: MediaQuery.disableAnimationsOf(context) ? 1.0 : value,
+                  child: child),
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: tokens.spacing.md,
+                  vertical: tokens.spacing.xs,
+                ),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color.lerp(selectedColor, theme.onDecorative, .42)!,
+                        selectedColor
+                      ]),
+                  borderRadius: BorderRadius.circular(tokens.radius.full),
+                  boxShadow: [tokens.shadow.tabGlow(selectedColor)],
+                ),
+                child: IconTheme.merge(
+                  data: IconThemeData(color: theme.onPrimary),
+                  child: destination.icon,
+                ),
+              )),
         ),
     ];
   }
@@ -350,6 +375,7 @@ class _NavBarPageState extends State<NavBarPage> {
                           key: ValueKey('desktop-tab-${_tabNames[i]}'),
                           onPressed: () => _selectTab(i),
                           style: TextButton.styleFrom(
+                            enableFeedback: false,
                             padding: EdgeInsets.symmetric(
                                 horizontal: compact
                                     ? tokens.spacing.xs
@@ -443,6 +469,7 @@ class _NavBarPageState extends State<NavBarPage> {
               child: BottomNavigationBar(
                 key: const ValueKey('primary-bottom-navigation'),
                 currentIndex: currentIndex,
+                enableFeedback: false,
                 onTap: _selectTab,
                 backgroundColor: navigationBackground,
                 selectedItemColor: selectedColor,

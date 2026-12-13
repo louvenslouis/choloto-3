@@ -57,6 +57,7 @@ Future<void> showBingoPublicCommentsSheet({
   required DocumentReference? bingoReference,
   TextEditingController? controller,
   BingoPublicCommentSubmitter? onSubmitted,
+  void Function(String id, List<BingoPublicComment> remaining)? onDeleted,
   String? initialCommentId,
   bool autofocus = false,
   bool canComment = true,
@@ -85,6 +86,7 @@ Future<void> showBingoPublicCommentsSheet({
           bingoReference: bingoReference,
           controller: controller,
           onSubmitted: onSubmitted,
+          onDeleted: onDeleted,
           initialCommentId: initialCommentId,
           autofocus: autofocus,
           canComment: canComment,
@@ -100,6 +102,7 @@ class _BingoPublicCommentsSheet extends StatefulWidget {
     required this.bingoReference,
     required this.controller,
     required this.onSubmitted,
+    required this.onDeleted,
     required this.initialCommentId,
     required this.autofocus,
     required this.canComment,
@@ -109,6 +112,7 @@ class _BingoPublicCommentsSheet extends StatefulWidget {
   final DocumentReference? bingoReference;
   final TextEditingController? controller;
   final BingoPublicCommentSubmitter? onSubmitted;
+  final void Function(String id, List<BingoPublicComment> remaining)? onDeleted;
   final String? initialCommentId;
   final bool autofocus;
   final bool canComment;
@@ -342,12 +346,19 @@ class _BingoPublicCommentsSheetState extends State<_BingoPublicCommentsSheet> {
     final confirmed = await showBingoCommentDeleteConfirmation(context);
     if (!confirmed || !mounted) return;
 
+    final onDeleted = widget.onDeleted;
     setState(() => _pendingDeletes.add(comment.id));
     try {
       await deleteBingoComment(
         bingoReference: widget.bingoReference,
         commentId: comment.id,
       );
+      onDeleted?.call(
+          comment.id,
+          _comments
+              .where((item) => item.id != comment.id)
+              .take(bingoCommentPreviewLimit)
+              .toList());
       if (mounted) {
         setState(() => _comments.removeWhere((item) => item.id == comment.id));
         ScaffoldMessenger.of(context)

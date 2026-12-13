@@ -361,9 +361,9 @@ class _TiragesDay extends StatelessWidget {
                           lineHeight: 1.15))),
             ]),
           ),
-          SizedBox(height: spacing.sm),
+          SizedBox(height: spacing.sm + spacing.xs),
           Container(
-            decoration: tokens.home.panel,
+            decoration: tokens.home.eclatPanel,
             padding: EdgeInsets.symmetric(horizontal: spacing.xs),
             child: Table(
               defaultVerticalAlignment: TableCellVerticalAlignment.middle,
@@ -409,7 +409,7 @@ class _TiragesStatus extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: 520),
       width: double.infinity,
       padding: EdgeInsets.all(spacing.xl),
-      decoration: tokens.home.panel,
+      decoration: tokens.home.eclatPanel,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (loading)
           CircularProgressIndicator(

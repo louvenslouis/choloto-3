@@ -212,7 +212,9 @@ void main() {
     final tilt = find.byKey(const ValueKey('home-vip-tilt'));
     Matrix4 cardTransform() => tester.widget<Transform>(tilt).transform;
     final right = tester.getRect(card).centerRight - const Offset(15, 0);
-    final glint = find.descendant(of: hero, matching: find.byType(ShaderMask));
+    final glint = find.descendant(
+        of: find.descendant(of: hero, matching: find.byType(HomeRaisedArtwork)),
+        matching: find.byType(ShaderMask));
     final touch = await tester.startGesture(right);
     await tester.pump();
     expect(cardTransform().isIdentity(), isFalse);
@@ -483,11 +485,21 @@ void main() {
             final strings = FFLocalizations(locale);
             final hero = find.byKey(const ValueKey('home-vip-hero'));
             final stories = find.byKey(const ValueKey('stories'));
+            expect(
+                find.byWidgetPredicate((w) =>
+                    w is Semantics &&
+                    w.properties.label ==
+                        "${strings.getText('covzb0rd')}. ${strings.getText('home_open_vip')}"),
+                findsOneWidget);
             expect(tester.getBottomLeft(stories).dy,
                 lessThanOrEqualTo(tester.getTopLeft(hero).dy));
             expect(
                 find.descendant(
-                    of: hero, matching: find.text(strings.getText('covzb0rd'))),
+                    of: hero,
+                    matching: find.text(strings
+                        .getText('covzb0rd')
+                        .replaceFirst('VIP', '')
+                        .trim())),
                 findsOneWidget);
             expect(
                 find.descendant(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
+import 'vip_motion.dart';
 
 class VipFloatingActions extends StatelessWidget {
   const VipFloatingActions({
@@ -10,7 +11,7 @@ class VipFloatingActions extends StatelessWidget {
     required this.onTip,
   });
 
-  static const height = 56.0;
+  static const height = kMinInteractiveDimension;
   final VoidCallback onHistory;
   final VoidCallback onTip;
 
@@ -24,6 +25,7 @@ class VipFloatingActions extends StatelessWidget {
         Flexible(
           child: _VipFab(
             key: const ValueKey('vip-history-button'),
+            onPage: true,
             label: strings.getVariableText(
                 frText: 'Historique', enText: 'History', crText: 'Istorik'),
             tooltip: strings.getText('viphsttip'),
@@ -36,7 +38,9 @@ class VipFloatingActions extends StatelessWidget {
         SizedBox(width: spacing.sm),
         Flexible(
           child: VipTipButton(
-              key: const ValueKey('vip-tip-button'), onPressed: onTip),
+              key: const ValueKey('vip-tip-button'),
+              onPage: true,
+              onPressed: onTip),
         ),
       ],
     );
@@ -44,12 +48,14 @@ class VipFloatingActions extends StatelessWidget {
 }
 
 class VipTipButton extends StatelessWidget {
-  const VipTipButton({super.key, required this.onPressed});
+  const VipTipButton({super.key, required this.onPressed, this.onPage = false});
+  final bool onPage;
 
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) => _VipFab(
+        onPage: onPage,
         label: FFLocalizations.of(context).getVariableText(
             frText: 'Pourboire', enText: 'Tip', crText: 'Poubwa'),
         jewel: FFVipJewel.amber,
@@ -64,6 +70,7 @@ class _VipFab extends StatelessWidget {
     super.key,
     required this.label,
     this.tooltip,
+    required this.onPage,
     required this.jewel,
     required this.asset,
     required this.fallback,
@@ -72,6 +79,7 @@ class _VipFab extends StatelessWidget {
 
   final String label;
   final String? tooltip;
+  final bool onPage;
   final FFVipJewel jewel;
   final String asset;
   final IconData fallback;
@@ -83,6 +91,7 @@ class _VipFab extends StatelessWidget {
     final tokens = theme.designToken;
     final vip = tokens.vip;
     final spacing = tokens.spacing;
+    final height = onPage ? VipFloatingActions.height : 56.0;
     final style =
         vip.typography.action.copyWith(color: theme.primaryText, fontSize: 15);
     return LayoutBuilder(builder: (context, bounds) {
@@ -96,30 +105,39 @@ class _VipFab extends StatelessWidget {
       // For larger text keep the illustrated target and the full tooltip.
       final scale = MediaQuery.textScalerOf(context).scale(15) / 15;
       final showLabel = bounds.maxWidth >= 132 * scale &&
-          scale * 15 * (style.height ?? 1) <=
-              VipFloatingActions.height - spacing.sm;
-      final width = showLabel ? null : VipFloatingActions.height;
+          scale * 15 * (style.height ?? 1) <= height - spacing.sm;
+      final width = showLabel
+          ? (onPage ? bounds.maxWidth.clamp(0.0, 178.0).toDouble() : null)
+          : height;
       final edge = Color.lerp(
           jewel.light, vip.goldLight, jewel == FFVipJewel.amber ? .52 : .18)!;
-      return SizedBox(
-        height: VipFloatingActions.height,
+      final button = SizedBox(
+        height: height,
         width: width,
         child: FloatingActionButton.extended(
           heroTag: null,
           tooltip: tooltip ?? label,
-          backgroundColor: vip.posterGround(jewel),
+          backgroundColor:
+              onPage ? vip.illustrationInk : vip.posterGround(jewel),
           foregroundColor: theme.primaryText,
           onPressed: onPressed,
-          shape: StadiumBorder(side: BorderSide(color: edge, width: 1.5)),
+          shape: StadiumBorder(
+              side: onPage
+                  ? BorderSide(
+                      color: vip.champagne.withValues(alpha: .58), width: .9)
+                  : BorderSide(color: edge, width: 1.5)),
           clipBehavior: Clip.antiAlias,
           extendedPadding: EdgeInsets.zero,
           label: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: bounds.maxWidth),
             child: Ink(
-              height: VipFloatingActions.height,
+              height: height,
               width: width,
               padding: showLabel ? inset : EdgeInsets.zero,
-              decoration: BoxDecoration(gradient: vip.posterLight(jewel)),
+              decoration: BoxDecoration(
+                  gradient: onPage
+                      ? vip.posterVelvet(jewel)
+                      : vip.posterLight(jewel)),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -143,6 +161,7 @@ class _VipFab extends StatelessWidget {
           ),
         ),
       );
+      return onPage ? button.vipActionFeedback() : button;
     });
   }
 }

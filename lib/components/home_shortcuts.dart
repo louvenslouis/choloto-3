@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
+import '/services/interface_sounds.dart';
+import 'eclat_entrance.dart';
 
 enum _Shortcut { video, saints, tchala, history }
 
@@ -37,9 +39,9 @@ class HomeShortcuts extends StatelessWidget {
       key: const ValueKey('home-shortcuts-surface'),
       padding: EdgeInsets.symmetric(
         horizontal: wide ? spacing.sm : spacing.xs,
-        vertical: spacing.sm,
+        vertical: wide ? spacing.sm : spacing.xs,
       ),
-      decoration: palette.panel,
+      decoration: palette.eclatPanel,
       child: LayoutBuilder(builder: (context, constraints) {
         final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
         final columns = wide || constraints.maxWidth / textScale < 265 ? 2 : 4;
@@ -56,7 +58,7 @@ class HomeShortcuts extends StatelessWidget {
                 color: color,
                 size: wide
                     ? (itemWidth * .46).clamp(56.0, 84.0)
-                    : (itemWidth * .78).clamp(48.0, 64.0),
+                    : (itemWidth * .61).clamp(44.0, 52.0),
                 wide: wide,
                 onTap: onTap,
               ),
@@ -102,7 +104,11 @@ class _ShortcutButtonState extends State<_ShortcutButton> {
         type: MaterialType.transparency,
         child: InkWell(
           key: ValueKey('home-shortcut-${widget.shortcut.name}'),
-          onTap: widget.onTap,
+          enableFeedback: false,
+          onTap: () {
+            InterfaceSounds.play(context, InterfaceCue.card);
+            widget.onTap();
+          },
           onHighlightChanged: (value) => setState(() => _pressed = value),
           borderRadius: BorderRadius.circular(tokens.radius.md),
           focusColor: widget.color.withValues(alpha: .25),
@@ -116,29 +122,38 @@ class _ShortcutButtonState extends State<_ShortcutButton> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                AnimatedScale(
-                  scale: motion && _pressed ? .94 : 1,
-                  alignment: Alignment.bottomCenter,
-                  duration: motion
-                      ? const Duration(milliseconds: 100)
-                      : Duration.zero,
-                  curve: Curves.easeOutCubic,
-                  child: Image.asset(
-                    'assets/images/home/shortcut_${widget.shortcut.name}.webp',
-                    width: widget.size,
-                    height: widget.size,
-                    alignment: Alignment.bottomCenter,
-                    fit: BoxFit.contain,
-                    excludeFromSemantics: true,
-                  ),
-                ),
+                EclatEntrance(
+                    delayMs: 165 + 55 * widget.shortcut.index,
+                    child: AnimatedScale(
+                      scale: motion && _pressed ? .89 : 1,
+                      alignment: Alignment.bottomCenter,
+                      duration: motion
+                          ? Duration(milliseconds: _pressed ? 85 : 310)
+                          : Duration.zero,
+                      curve:
+                          _pressed ? Curves.easeOutCubic : Curves.easeOutBack,
+                      child: DecoratedBox(
+                          decoration: BoxDecoration(
+                              gradient: RadialGradient(radius: .50, colors: [
+                            widget.color.withValues(alpha: .48),
+                            widget.color.withValues(alpha: 0)
+                          ])),
+                          child: Image.asset(
+                            'assets/images/home/shortcut_${widget.shortcut.name}.webp',
+                            width: widget.size,
+                            height: widget.size,
+                            alignment: Alignment.bottomCenter,
+                            fit: BoxFit.contain,
+                            excludeFromSemantics: true,
+                          )),
+                    )),
                 SizedBox(
                     height:
                         widget.wide ? tokens.spacing.sm : tokens.spacing.xs),
                 Text(widget.label,
                     textAlign: TextAlign.center,
                     style: theme.labelMedium.override(
-                      color: tokens.home.mutedText,
+                      color: theme.primaryText,
                       fontSize: widget.wide ? 16 : 12,
                       fontWeight: FontWeight.w600,
                       lineHeight: 1.12,

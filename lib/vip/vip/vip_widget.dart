@@ -170,9 +170,10 @@ class _VipWidgetState extends State<VipWidget> {
           context.pushNamed(VipHistoryWidget.routeName);
         },
         onTip: _showTip,
-        headerBuilder: (inset) {
+        headerBuilder: (inset, split) {
           Widget header(String? badgeName, Widget? medal) => VipPageHeader(
                 inset: inset,
+                split: split,
                 memberName: name,
                 badgeName: badgeName,
                 memberMedal: medal,
@@ -216,7 +217,7 @@ class VipPageView extends StatelessWidget {
   });
 
   final Widget content;
-  final Widget Function(double inset) headerBuilder;
+  final Widget Function(double inset, bool split) headerBuilder;
   final Widget? bingo;
   final VoidCallback onHistory;
   final VoidCallback onTip;
@@ -227,6 +228,9 @@ class VipPageView extends StatelessWidget {
     final spacing = tokens.spacing;
     final wide = MediaQuery.sizeOf(context).width >= kBreakpointMedium;
     final gutter = wide ? spacing.lg : spacing.md;
+    // Keep all predictions above the two actions, even without a Bingo banner.
+    const actionsHeight =
+        VipFloatingActions.height + kFloatingActionButtonMargin;
     return Scaffold(
       backgroundColor: tokens.background.home,
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
@@ -243,16 +247,13 @@ class VipPageView extends StatelessWidget {
         ),
       ),
       body: DecoratedBox(
-        decoration: BoxDecoration(gradient: tokens.background.homeGradient),
+        decoration: BoxDecoration(gradient: tokens.vip.memberBackground),
         child: SafeArea(
+          minimum: EdgeInsets.only(bottom: actionsHeight + spacing.sm),
           child: SizedBox.expand(
             child: SingleChildScrollView(
               key: const PageStorageKey('vip-scroll'),
-              padding: EdgeInsets.only(
-                bottom: VipFloatingActions.height +
-                    kFloatingActionButtonMargin +
-                    spacing.md,
-              ),
+              padding: EdgeInsets.only(bottom: spacing.md),
               child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
@@ -271,7 +272,9 @@ class VipPageView extends StatelessWidget {
                         ? spacing.xl - gutter
                         : wide
                             ? spacing.xl
-                            : spacing.lg;
+                            : bingo == null
+                                ? spacing.xs
+                                : spacing.sm + spacing.xs;
                     return Flex(
                       direction: split ? Axis.horizontal : Axis.vertical,
                       mainAxisSize: MainAxisSize.min,
@@ -282,7 +285,7 @@ class VipPageView extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                headerBuilder(gutter).vipEntrance(),
+                                headerBuilder(gutter, split).vipEntrance(),
                                 if (bingo != null) ...[
                                   SizedBox(height: spacing.md),
                                   Padding(

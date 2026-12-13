@@ -53,7 +53,7 @@ class BingoStoryButton extends StatelessWidget {
       semanticLabel: strings.getText('bingo_story_open'),
       child: HomeStoryCover(
         id: 'bingo-story',
-        illustration: const _BingoBubbleBalls(),
+        illustration: const BingoBubbleBalls(),
         backgroundGradient:
             FlutterFlowTheme.of(context).designToken.home.vipAmethyst,
       ),
@@ -61,8 +61,8 @@ class BingoStoryButton extends StatelessWidget {
   }
 }
 
-class _BingoBubbleBalls extends StatelessWidget {
-  const _BingoBubbleBalls();
+class BingoBubbleBalls extends StatelessWidget {
+  const BingoBubbleBalls({super.key});
 
   @override
   Widget build(BuildContext context) {

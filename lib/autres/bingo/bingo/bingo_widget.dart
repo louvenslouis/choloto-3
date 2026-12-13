@@ -15,12 +15,14 @@ class BingoWidget extends StatefulWidget {
     this.active = true,
     this.navigationBehind = false,
     this.embedded = false,
+    this.fullBleed = false,
   });
 
   final DataStackStruct? result;
   final bool active;
   final bool navigationBehind;
   final bool embedded;
+  final bool fullBleed;
 
   @override
   State<BingoWidget> createState() => _BingoWidgetState();
@@ -99,7 +101,9 @@ class _BingoWidgetState extends State<BingoWidget>
     final card = IgnorePointer(
       ignoring: widget.navigationBehind,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(theme.designToken.radius.lg),
+        borderRadius: widget.fullBleed
+            ? BorderRadius.zero
+            : BorderRadius.circular(theme.designToken.radius.lg),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {
@@ -107,12 +111,17 @@ class _BingoWidgetState extends State<BingoWidget>
             _playBalls();
             BingoScreenConfetti.replay(context);
           },
-          child: ColoredBox(
-            color: theme.secondaryBackground,
-            child: Stack(fit: StackFit.expand, children: [
-              BingoBallBackdrop(animation: _balls),
-              if (result != null)
-                TweenAnimationBuilder<double>(
+          child: Stack(fit: StackFit.expand, children: [
+            if (!widget.fullBleed) const BingoStoryBackdrop(poster: true),
+            BingoBallBackdrop(animation: _balls),
+            if (result != null)
+              LayoutBuilder(builder: (context, bounds) {
+                // Use the extra vertical room in the reader. In a square the
+                // lower corner of the illustrated ticket already meets the edge.
+                final ticketOffset = (bounds.maxHeight - bounds.maxWidth)
+                        .clamp(0.0, bounds.maxWidth * .08) /
+                    2;
+                return TweenAnimationBuilder<double>(
                   tween: Tween(begin: reducedMotion ? 1.0 : 0.0, end: 1.0),
                   duration: const Duration(milliseconds: 460),
                   curve: Curves.easeOutBack,
@@ -124,13 +133,14 @@ class _BingoWidgetState extends State<BingoWidget>
                       alignment: const Alignment(0, .55),
                       transformHitTests: false,
                       transform: Matrix4.diagonal3Values(scale, scale, 1)
-                        ..setTranslationRaw(0, 10 * remaining, 0),
+                        ..setTranslationRaw(
+                            0, ticketOffset + 10 * remaining, 0),
                       child: ticket,
                     );
                   },
-                ),
-            ]),
-          ),
+                );
+              }),
+          ]),
         ),
       ),
     );

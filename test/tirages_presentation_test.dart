@@ -251,8 +251,10 @@ void main() {
           final strings = FFLocalizations(Locale(language));
           final view = find.byType(TiragesView);
           final header = find.byType(IllustratedPageHeader);
+          expect(tester.widget<IllustratedPageHeader>(header).asset,
+              'assets/images/home/draw_ticket.webp');
           expect(find.descendant(of: header, matching: find.byType(Image)),
-              findsNothing);
+              findsWidgets);
           final surface = find.descendant(
               of: header,
               matching: find.byWidgetPredicate(

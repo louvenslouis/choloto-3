@@ -77,7 +77,7 @@ class _BingoReactionButtonState extends State<BingoReactionButton> {
                 ? 'bingo_won_short'
                 : 'bingo_missed_short'),
             icon: reaction == BingoReaction.positive
-                ? Icons.emoji_events_outlined
+                ? Icons.emoji_events_rounded
                 : Icons.remove_circle_outline,
             onPressed:
                 widget.enabled ? () => widget.onReaction(reaction) : null,
@@ -109,8 +109,8 @@ class _BingoReactionButtonState extends State<BingoReactionButton> {
                 child: Text(
                     "${strings.getText('bingo_reactions')} · ${snapshot.hasError ? '—' : count}",
                     textAlign: TextAlign.end,
-                    style:
-                        theme.labelSmall.copyWith(color: theme.secondaryText)),
+                    style: theme.labelSmall
+                        .copyWith(color: tokens.home.mutedText)),
               );
             }),
       ]);
@@ -195,10 +195,10 @@ class _BingoReactionButtonState extends State<BingoReactionButton> {
             options: FFButtonOptions(
               height: 48,
               padding: EdgeInsets.symmetric(horizontal: tokens.spacing.md),
-              iconColor: theme.primaryText,
+              iconColor: tokens.vip.goldLight,
               color: widget.selectedReaction != null
                   ? theme.primary.withValues(alpha: 0.16)
-                  : theme.secondaryBackground,
+                  : tokens.home.amethystGlow.withValues(alpha: .2),
               disabledColor: theme.secondaryBackground,
               disabledTextColor: theme.secondaryText,
               textStyle: theme.labelLarge.override(color: theme.primaryText),

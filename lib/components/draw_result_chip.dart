@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
+import '/services/interface_sounds.dart';
 
 /// Numbered artwork shared by the draw results and the gold-chip surfaces.
 class DrawResultChip extends StatelessWidget {
@@ -52,7 +53,12 @@ class DrawResultChip extends StatelessWidget {
         dimension: size,
         child: _ball
             ? Stack(fit: StackFit.expand, children: [
-                const Image(image: ballImage, excludeFromSemantics: true),
+                DecoratedBox(
+                    decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: [theme.designToken.shadow.ball(size)]),
+                    child: const Image(
+                        image: ballImage, excludeFromSemantics: true)),
                 number,
               ])
             : CustomPaint(
@@ -115,7 +121,9 @@ class _ElasticDrawBallState extends State<ElasticDrawBall>
       behavior: HitTestBehavior.opaque,
       excludeFromSemantics: true,
       onTap: () {
-        if (!_hop.isAnimating) _hop.forward(from: 0);
+        if (_hop.isAnimating) return;
+        InterfaceSounds.play(context, InterfaceCue.ball);
+        _hop.forward(from: 0);
       },
       child: AnimatedBuilder(
         animation: _hop,

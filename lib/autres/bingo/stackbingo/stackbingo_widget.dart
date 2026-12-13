@@ -46,9 +46,16 @@ class _StackbingoWidgetState extends State<StackbingoWidget> {
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
+    final spacing = theme.designToken.spacing;
+    final inset = spacing.sm;
+    final height = BingoResultTile.vipHeight(context);
+    const backScale = .94;
+    // The rear cards scale about their centres. Leave one visible step
+    // below each card even when larger type changes the height.
+    final step = spacing.xs + height * (1 - backScale) / 2;
     return SizedBox(
       width: double.infinity,
-      height: 56 + MediaQuery.textScalerOf(context).scale(72),
+      height: height + inset * 2,
       child: StreamBuilder<List<BingoRecord>>(
         stream: queryBingoRecord(
           queryBuilder: (query) => query.orderBy('date', descending: true),
@@ -65,7 +72,7 @@ class _StackbingoWidgetState extends State<StackbingoWidget> {
           final stack = FlutterFlowSwipeableStack(
             key: ValueKey(entries.length),
             itemBuilder: (_, index) =>
-                BingoResultTile(entry: entries[index], index: index),
+                BingoResultTile(entry: entries[index], index: index, vip: true),
             itemCount: entries.length,
             controller: _model.swipeableStackController,
             onSwipeFn: (_) {},
@@ -75,9 +82,9 @@ class _StackbingoWidgetState extends State<StackbingoWidget> {
             onDownSwipe: (_) {},
             loop: true,
             cardDisplayCount: 3,
-            cardPadding: EdgeInsets.all(theme.designToken.spacing.sm),
-            scale: 1,
-            backCardOffset: const Offset(0, 4),
+            cardPadding: EdgeInsets.all(inset),
+            scale: backScale,
+            backCardOffset: Offset(0, step),
           );
           return MediaQuery.disableAnimationsOf(context)
               ? stack

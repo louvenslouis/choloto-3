@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 const bingoCommentMaxLength = 500;
 const bingoPublicCommentsPageSize = 20;
+const bingoCommentPreviewLimit = 3;
 const _bingoCommentDocumentPrefix = 'comment_';
 const _uuid = Uuid();
 
@@ -206,21 +207,30 @@ Future<int> loadBingoCommentCount({
 Future<BingoPublicComment?> loadBingoCommentPreview({
   required DocumentReference? bingoReference,
 }) async {
-  if (bingoReference == null) return null;
+  final previews =
+      await loadBingoCommentPreviews(bingoReference: bingoReference);
+  return previews.isEmpty ? null : previews.first;
+}
+
+Future<List<BingoPublicComment>> loadBingoCommentPreviews({
+  required DocumentReference? bingoReference,
+}) async {
+  if (bingoReference == null) return const [];
 
   final commentsSnapshot = await bingoReference
       .collection('comments')
       .orderBy('updatedAt', descending: true)
-      .limit(3)
+      .limit(bingoCommentPreviewLimit)
       .get();
+  final previews = <BingoPublicComment>[];
   for (final document in commentsSnapshot.docs) {
     final comment = parseBingoPublicComment(
       id: document.id,
       data: document.data(),
     );
-    if (comment != null) return comment;
+    if (comment != null) previews.add(comment);
   }
-  return null;
+  return previews;
 }
 
 Future<List<BingoPublicComment>> loadPublicBingoComments({

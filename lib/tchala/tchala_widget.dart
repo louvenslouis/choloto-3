@@ -4,6 +4,7 @@ import '/components/home_page_scaffold.dart';
 import '/components/illustrated_page_header.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
+import '/services/interface_sounds.dart';
 import 'saints_calendar.dart';
 import 'tchala_data_repository.dart';
 import 'tchala_search.dart';
@@ -90,13 +91,22 @@ class _TchalaWidgetState extends State<TchalaWidget>
     final tabHeight = max(kMinInteractiveDimension,
         MediaQuery.textScalerOf(context).scale(20) + spacing.md);
     final tabs = DecoratedBox(
-      decoration: tokens.home.panel,
+      decoration: tokens.home.eclatPanel,
       child: Padding(
           padding: EdgeInsets.all(spacing.xs),
           child: TabBar(
             controller: _tabController,
+            enableFeedback: false,
+            onTap: (index) {
+              if (index != _activeTab) {
+                InterfaceSounds.play(context, InterfaceCue.tab);
+              }
+            },
             indicator: BoxDecoration(
-                color: theme.primary,
+                gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [tokens.home.foil[2], theme.primary]),
                 borderRadius:
                     BorderRadius.circular(tokens.radius.md - spacing.xs)),
             indicatorSize: TabBarIndicatorSize.tab,
@@ -180,7 +190,7 @@ class _TchalaWidgetState extends State<TchalaWidget>
                                 if (bounds.maxHeight > 230 ||
                                     !_searchFocusNode.hasFocus) ...[
                                   tabs,
-                                  SizedBox(height: spacing.sm),
+                                  SizedBox(height: spacing.sm + spacing.xs),
                                 ],
                                 search,
                               ],
@@ -318,7 +328,7 @@ class _TchalaList extends StatelessWidget {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: EdgeInsets.only(bottom: spacing.lg),
         itemCount: (visible.length / columns).ceil(),
-        separatorBuilder: (_, __) => SizedBox(height: spacing.sm),
+        separatorBuilder: (_, __) => SizedBox(height: spacing.sm + spacing.xs),
         itemBuilder: (context, index) {
           final first = index * columns;
           final card = _SymbolCard(entry: visible[first], language: language);
@@ -355,7 +365,7 @@ class _SymbolCard extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(
           horizontal: spacing.md, vertical: spacing.sm + spacing.xs),
-      decoration: tokens.home.panel,
+      decoration: tokens.home.eclatPanel,
       child: MergeSemantics(
           child: OverflowBar(
         alignment: MainAxisAlignment.spaceBetween,

@@ -5,8 +5,11 @@ import 'dart:ui' as ui;
 
 import 'package:choloto/app_state.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_ball_backdrop.dart';
+import 'package:choloto/autres/bingo/bingo/bingo_comment_service.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_dialog.dart';
+import 'package:choloto/autres/bingo/bingo/bingo_eclat_painter.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_screen_confetti.dart';
+import 'package:choloto/services/interface_sounds.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_reaction_service.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_reaction_dialog.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_shareable_story.dart';
@@ -22,6 +25,7 @@ import 'package:choloto/stories/story_page/story_page_widget.dart';
 import 'package:firebase_core/firebase_core.dart';
 // ignore: depend_on_referenced_packages
 import 'package:firebase_core_platform_interface/test.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -60,14 +64,36 @@ class _BingoShareSheet extends SharePlatform {
     return sheet.future;
   }
 
+  Future<image.Image> capture(WidgetTester tester, Finder share) async {
+    final count = posters.length;
+    await tester.tap(share);
+    await tester.pump();
+    for (var i = 0; i < 150 && posters.length == count; i++) {
+      // Flutter's rasterizer and the JPEG encoder run outside the fake clock.
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(posters, hasLength(count + 1));
+    return image.decodeJpg(posters.last)!;
+  }
+
   void dismiss() =>
       sheet.complete(const ShareResult('', ShareResultStatus.dismissed));
 
   void fail() => sheet.completeError(StateError('Share unavailable'));
 }
 
+final _lights = find.byWidgetPredicate(
+    (widget) => widget is CustomPaint && widget.painter is BingoStoryLights);
+
+Animation<double> _lightClock(WidgetTester tester) =>
+    (tester.widget<CustomPaint>(_lights).painter! as BingoStoryLights).progress;
+
 Future<void> _openShareStory(WidgetTester tester, List<String> numbers,
     {required Size size,
+    String prize = 'LOTO',
+    String period = 'Soir',
     BingoReactionUpdater reactionUpdater = toggleBingoReaction}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -101,9 +127,9 @@ Future<void> _openShareStory(WidgetTester tester, List<String> numbers,
                               for (final number in numbers)
                                 DataStackStruct(
                                     boul: number,
-                                    valeur: 'LOTO',
+                                    valeur: prize,
                                     tirage: 'FLORIDA',
-                                    periode: 'Soir'),
+                                    periode: period),
                             ],
                           ),
                         ]),
@@ -198,6 +224,66 @@ void main() {
       ),
     ));
     expect(find.byKey(const ValueKey('bingo-screen-confetti')), findsNothing);
+  });
+
+  testWidgets('a short story keeps two stacked comments visible at 140% text',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 16);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+    final progress = AnimationController(vsync: tester, value: .1);
+    addTearDown(progress.dispose);
+    final comments = [
+      for (final message in ['Mwen pran l tou!', 'Bravo!', 'Men nimewo pa m!'])
+        parseBingoPublicComment(id: message, data: {'text': message})!,
+    ];
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: FFAppState(),
+      child: MaterialApp(
+        theme: DarkModeTheme().materialTheme,
+        supportedLocales: const [Locale('en')],
+        localizationsDelegates: const [FFLocalizationsDelegate()],
+        home: Scaffold(
+            body: Builder(
+                builder: (context) => MediaQuery(
+                      data: MediaQuery.of(context)
+                          .copyWith(textScaler: const TextScaler.linear(1.4)),
+                      child: BingoStatusFrame(
+                        publishedAt: DateTime.now(),
+                        progressAnimation: progress,
+                        onReaction: (_) {},
+                        onViewComments: () {},
+                        onCommentPressed: () {},
+                        commentPreviews: comments,
+                        commentCount: 12,
+                        child: BingoShareableStory(
+                          navigationBehind: true,
+                          result: DataStackStruct(
+                              boul: '00X96',
+                              valeur: 'MARIAGE',
+                              tirage: 'FLORIDA',
+                              periode: 'Midi'),
+                        ),
+                      ),
+                    ))),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 700));
+    for (var i = 0; i < comments.length; i++) {
+      progress.value = .1 + i * .2;
+      await tester.pump();
+      expect(find.text(comments[i].text).hitTestable(), findsOneWidget);
+      expect(
+          find.text(comments[(i + 1) % 3].text).hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('bingo-story-share')).hitTestable(),
+          findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('the five balls repeat their wave on the visible story only',
@@ -296,13 +382,16 @@ void main() {
     addTearDown(() =>
         messenger.setMockMethodCallHandler(SystemChannels.platform, null));
     const inside = ValueKey('inside-viewer');
-    Future<void> show(int? story, {bool reduced = false}) async {
+    Future<void> show(int? story,
+        {bool reduced = false, bool muted = false}) async {
       await tester.pumpWidget(MaterialApp(
-          home: MediaQuery(
-        data: MediaQueryData(disableAnimations: reduced),
-        child: BingoScreenConfetti(
-            storyId: story, child: const SizedBox(key: inside)),
-      )));
+          home: InterfaceSounds(
+              enabled: !muted,
+              child: MediaQuery(
+                data: MediaQueryData(disableAnimations: reduced),
+                child: BingoScreenConfetti(
+                    storyId: story, child: const SizedBox(key: inside)),
+              ))));
       await tester.pump(const Duration(milliseconds: 170));
       await tester.pump();
     }
@@ -348,6 +437,10 @@ void main() {
     await show(null);
     await replay();
     expect(impacts, hasLength(3));
+    await show(4, muted: true);
+    expect(impacts, hasLength(4));
+    expect(tester.widget<LottieBuilder>(confetti).controller!.status,
+        AnimationStatus.forward);
   });
 
   testWidgets('the ticket rises once and opens at rest with reduced motion',
@@ -423,6 +516,92 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+      'the backdrop moves with playback and freezes while holding the story',
+      (tester) async {
+    await _openShareStory(tester, ['00X96', '107'], size: const Size(390, 844));
+    final clock = _lightClock(tester);
+    expect(
+        clock,
+        same(tester
+            .widget<BingoStatusFrame>(find.byType(BingoStatusFrame))
+            .progressAnimation));
+    final start = clock.value;
+    await tester.pump(const Duration(milliseconds: 380));
+    expect(clock.value, greaterThan(start));
+    final pointer = await tester
+        .startGesture(tester.getCenter(find.byType(BingoStoryResultTicket)));
+    await tester.pump(const Duration(milliseconds: 650));
+    final held = clock.value;
+    await tester.pump(const Duration(seconds: 1));
+    expect(clock.value, held);
+    await pointer.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(clock.value, greaterThan(held));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets(
+      'the light layer changes the background without rebuilding the artwork',
+      (tester) async {
+    final progress = AnimationController(vsync: tester);
+    addTearDown(progress.dispose);
+    const key = ValueKey('capture-bingo-light');
+    Future<void> show(
+            {bool reduced = false, bool poster = false, bool tickers = true}) =>
+        tester.pumpWidget(MaterialApp(
+            home: MediaQuery(
+          data: MediaQueryData(disableAnimations: reduced),
+          child: TickerMode(
+              enabled: tickers,
+              child: Center(
+                  child: SizedBox(
+                width: 320,
+                height: poster ? 320 : 640,
+                child: RepaintBoundary(
+                    key: key,
+                    child:
+                        BingoStoryBackdrop(progress: progress, poster: poster)),
+              ))),
+        )));
+    Future<Uint8List> pixels(double phase) async {
+      progress.value = phase;
+      await tester.pump();
+      final boundary =
+          tester.renderObject<RenderRepaintBoundary>(find.byKey(key));
+      final bytes = await tester.runAsync(() async {
+        final frame = await boundary.toImage();
+        try {
+          return (await frame.toByteData(format: ui.ImageByteFormat.rawRgba))!
+              .buffer
+              .asUint8List();
+        } finally {
+          frame.dispose();
+        }
+      });
+      return bytes!;
+    }
+
+    await show();
+    final layer = tester.widget<CustomPaint>(_lights);
+    final first = await pixels(0);
+    final second = await pixels(.08);
+    expect(listEquals(first, second), isFalse);
+    expect(listEquals(first, await pixels(1)), isTrue,
+        reason: 'The end and start of the loop must join seamlessly');
+    expect(tester.widget<CustomPaint>(_lights), same(layer));
+    await show(tickers: false);
+    expect(_lights, findsNothing);
+    await show(reduced: true);
+    expect(_lights, findsNothing);
+    expect(listEquals(await pixels(.1), await pixels(.42)), isTrue);
+    await show(poster: true);
+    expect(_lights, findsNothing);
+    expect(listEquals(await pixels(.2), await pixels(.73)), isTrue);
+  });
+
   testWidgets('reduced motion holds the status until the reader advances it',
       (tester) async {
     tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
@@ -430,6 +609,7 @@ void main() {
     addTearDown(
         tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await _openShareStory(tester, ['27', '107'], size: const Size(320, 568));
+    expect(_lights, findsNothing);
     final ticket = find.byType(BingoStoryResultTicket);
     String number() => tester.widget<BingoStoryResultTicket>(ticket).entry.boul;
     await tester.pump(const Duration(seconds: 18));
@@ -550,6 +730,10 @@ void main() {
     expect(find.text('00X96', findRichText: true), findsWidgets);
     expect(find.byType(CardSwiper), findsNothing);
     final firstPoster = tester.getRect(find.byType(BingoBallBackdrop));
+    final clock = _lightClock(tester);
+    final start = clock.value;
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(clock.value, greaterThan(start));
     await tester.tapAt(Offset(firstPoster.right - 24, firstPoster.center.dy));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -568,6 +752,7 @@ void main() {
     }
     expect(share, findsNothing);
     expect(find.text('Actualité'), findsOneWidget);
+    expect(_lights, findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
   });
@@ -718,17 +903,13 @@ void main() {
         await tester.pump(const Duration(milliseconds: 350));
         expect(popup, findsOneWidget);
       }
-      final count = sheet.posters.length;
-      await tester.tap(find.descendant(
-          of: popup,
-          matching: find.byKey(const ValueKey('bingo-story-share'))));
-      for (var i = 0; i < 150 && sheet.posters.length == count; i++) {
-        await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 15)));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      expect(sheet.posters, hasLength(count + 1));
-      final jpeg = image.decodeJpg(sheet.posters.last)!;
+      final jpeg = await sheet.capture(
+          tester,
+          find.descendant(
+              of: popup,
+              matching: find.byKey(const ValueKey('bingo-story-share'))));
+      expect(jpeg.width, 1080,
+          reason: 'The winner and the regular poster use the same width');
       // Sample the top strip inside the card, away from its text and corners.
       final band = jpeg.getPixel(
           (jpeg.width * .15).round(), (jpeg.width * .035).round());
@@ -770,6 +951,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+      'the static Bingo print is independent of the viewport and the ball wave',
+      (tester) async {
+    final platform = SharePlatform.instance;
+    final sheet = _BingoShareSheet();
+    SharePlatform.instance = sheet;
+    addTearDown(() => SharePlatform.instance = platform);
+    await _openShareStory(tester, ['00X96'],
+        size: const Size(390, 844), prize: 'MARIAGE', period: 'Midi');
+    final share = find.byKey(const ValueKey('bingo-story-share'));
+    final phone = await sheet.capture(tester, share);
+    expect(phone.width, 1080);
+    if (exportDirectory.isNotEmpty) {
+      await tester.runAsync(() async {
+        final file = File('$exportDirectory/bingo-partage-00X96.jpg');
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(sheet.posters.single);
+      });
+    }
+    sheet.dismiss();
+    await tester.pump();
+    tester.view.physicalSize = const Size(1280, 720);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 280));
+    await sheet.capture(tester, share);
+    expect(listEquals(sheet.posters.first, sheet.posters.last), isTrue,
+        reason: 'Only the still artwork and signature belong in the JPEG');
+    sheet.dismiss();
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('sharing exports the visible ticket and pauses story playback',
       (tester) async {
     final platform = SharePlatform.instance;
@@ -786,28 +1001,15 @@ void main() {
         .progressAnimation!
         .value;
 
-    Future<image.Image> export() async {
-      final count = sheet.posters.length;
-      await tester.tap(share);
-      await tester.pump();
-      for (var i = 0; i < 150 && sheet.posters.length == count; i++) {
-        // Flutter's rasterizer and the JPEG encoder run outside the fake clock.
-        await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 15)));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      expect(sheet.posters, hasLength(count + 1));
-      return image.decodeJpg(sheet.posters.last)!;
-    }
-
     expect(front(), '11');
-    final first = await export();
-    expect(first.width, greaterThan(500));
+    final first = await sheet.capture(tester, share);
+    expect(first.width, 1080,
+        reason: 'The print size is independent of the small phone');
     // Sample the exposed backdrop above the balls and outside the ticket.
     final backdrop =
         first.getPixel((first.width * .1).round(), (first.width * .08).round());
     expect(backdrop.b, greaterThan(backdrop.r + 15));
-    expect(backdrop.r, greaterThan(backdrop.g + 15));
+    expect(backdrop.b, greaterThan(backdrop.g + 15));
     expect(first.height, greaterThan(first.width),
         reason: 'The JPEG appends the signature below the square');
     final footer = image.copyCrop(first,
@@ -842,7 +1044,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pump();
     expect(front(), '88');
-    final second = await export();
+    final second = await sheet.capture(tester, share);
     expect(second.width, first.width);
     expect(second.height, first.height);
     // Both lots have the same metadata. Count the gold ink on the number
@@ -871,9 +1073,11 @@ void main() {
       });
     }
     final pausedAt = progress();
+    expect(_lightClock(tester).value, pausedAt);
     await tester.pump(const Duration(seconds: 18));
     await tester.pump();
     expect(progress(), pausedAt);
+    expect(_lightClock(tester).value, pausedAt);
     expect(front(), '88');
     sheet.fail();
     await tester.pump();
@@ -896,7 +1100,7 @@ void main() {
 
   for (final language in ['fr', 'en', 'cr']) {
     for (final brightness in [Brightness.dark, Brightness.light]) {
-      for (final width in [320.0, 1280.0]) {
+      for (final width in [320.0, if (language == 'fr') 360.0, 1280.0]) {
         testWidgets('reaction popup fits $language $brightness $width',
             (tester) async {
           tester.view.physicalSize = Size(width, width == 320 ? 568 : 720);
@@ -1019,6 +1223,8 @@ void main() {
                             onClose: () {},
                             storyCount: data.length,
                             currentStoryIndex: index,
+                            progressAnimation:
+                                const AlwaysStoppedAnimation(.15),
                             onReaction: (_) {},
                             onCommentPressed: () {},
                             publishedAt: DateTime(2026, 11, 29),
@@ -1045,12 +1251,8 @@ void main() {
           final button = find.byKey(const ValueKey('bingo-story-share'));
           final frame =
               tester.getRect(find.byKey(const ValueKey('bingo-status-frame')));
-          final blur = tester.getRect(find.descendant(
-            of: find.byType(BingoStoryBackdrop),
-            matching: find.byType(ImageFiltered),
-          ));
-          expect(blur.bottomCenter, frame.bottomCenter);
-          expect(blur, frame);
+          expect(tester.getRect(find.byType(BingoStoryBackdrop)), frame);
+          expect(tester.getRect(effect), frame);
           expect(
               find.descendant(
                   of: button,
@@ -1065,6 +1267,18 @@ void main() {
                   of: button, matching: find.byIcon(Icons.ios_share_rounded)),
               findsOneWidget);
           final paper = tester.getRect(find.byType(BingoBallBackdrop).first);
+          expect(paper.left, closeTo(frame.left, .01));
+          expect(paper.right, closeTo(frame.right, .01));
+          Rect ball(String letter) => tester.getRect(find.descendant(
+                of: find.byType(BingoBallBackdrop),
+                matching: find.image(
+                    AssetImage('assets/images/bingo/story_ball_$letter.webp')),
+              ));
+          expect(ball('b').left, lessThan(frame.left));
+          expect(ball('o').right, greaterThan(frame.right));
+          for (final letter in 'bingo'.split('')) {
+            expect(paper.contains(ball(letter).center), isTrue);
+          }
           final action = tester.getRect(button);
           for (final key in ['bingo-story-like', 'bingo-story-dislike']) {
             final choice = tester.getRect(find.byKey(ValueKey(key)));
@@ -1081,7 +1295,6 @@ void main() {
           final comments = tester
               .getRect(find.byKey(const ValueKey('bingo-story-comment-open')));
           expect(action.bottom, lessThanOrEqualTo(comments.top));
-          expect(tester.getRect(effect), Offset.zero & viewport);
           expect(tester.widget<IgnorePointer>(effect).ignoring, isTrue);
           final cards = find.byType(BingoStoryResultTicket);
           expect(cards, findsOneWidget);

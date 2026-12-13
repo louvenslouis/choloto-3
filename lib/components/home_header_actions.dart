@@ -107,8 +107,9 @@ class HomeHeaderActions extends StatelessWidget {
       child: DecoratedBox(
         key: const ValueKey('home-header-actions'),
         decoration: BoxDecoration(
-          color: tokens.home.surface.colors.last,
-          border: Border.all(color: tokens.home.edge.withValues(alpha: .70)),
+          color: tokens.home.surface.colors.last.withValues(alpha: .68),
+          border:
+              Border.all(color: tokens.home.heroGlow.withValues(alpha: .48)),
           borderRadius: BorderRadius.circular(tokens.radius.md),
         ),
         child: Row(
@@ -223,9 +224,11 @@ class _HomeSupportFabState extends State<HomeSupportFab>
                 ? '$title. ${supportMessageCountText(context, unread)}'
                 : title,
             backgroundColor: tokens.home.surface.colors.first,
-            foregroundColor: theme.primaryText,
-            elevation: 2,
-            shape: CircleBorder(side: BorderSide(color: tokens.home.edge)),
+            foregroundColor: tokens.vip.goldLight,
+            elevation: 0,
+            shape: CircleBorder(
+                side: BorderSide(
+                    color: tokens.home.heroGlow.withValues(alpha: .6))),
             onPressed: widget.onSupport,
             child: AnimatedBuilder(
               animation: _shakeAnimation,
@@ -238,7 +241,7 @@ class _HomeSupportFabState extends State<HomeSupportFab>
           ),
           if (unread > 0)
             PositionedDirectional(
-              top: -tokens.spacing.xs,
+              top: -tokens.spacing.xs / 2,
               end: -tokens.spacing.xs,
               child: IgnorePointer(
                 child: ExcludeSemantics(

@@ -119,12 +119,14 @@ void main() {
       'settings.homeDrawMarket': 'removed',
       'settings.readingSize': 2,
       'settings.reduceMotion': 'old',
+      'settings.soundEffects': 'unknown',
     });
     await FFAppState().initializePersistedState();
     final prefs = FFAppState().devicePreferences;
     expect(prefs.market, HomeDrawMarket.ny);
     expect(prefs.size, ReadingSize.system);
     expect(prefs.reduceMotion, isFalse);
+    expect(prefs.soundEffects, isFalse);
     const system = MediaQueryData(
         disableAnimations: true, textScaler: TextScaler.linear(1.8));
     expect(prefs.applyTo(system).disableAnimations, isTrue);
@@ -347,6 +349,7 @@ void main() {
             (tester) async {
           await open(tester, lang, width, brightness);
           final t = FFLocalizations(Locale(lang)).getText;
+          expect(find.text(t('settings_sounds')), findsOneWidget);
           final pref = tester.getTopLeft(find.text(t('settings_preferences')));
           final account = tester.getTopLeft(find.text(t('settings_account')));
           if (width == 320) {
@@ -387,6 +390,12 @@ void main() {
       expect(find.text(entry.value), findsOneWidget);
     }
 
+    final sounds = find.byKey(const ValueKey('settings-sound-effects'));
+    await tester.ensureVisible(sounds);
+    expect(tester.widget<SwitchListTile>(sounds).value, isFalse);
+    await tester.tap(sounds);
+    await tester.pumpAndSettle();
+    expect(prefs.soundEffects, isTrue);
     final version = find.text('2.1 (42)');
     await tester.ensureVisible(version);
     String? copied;
@@ -413,5 +422,10 @@ void main() {
     expect(restored.market, HomeDrawMarket.fl);
     expect(restored.size, ReadingSize.extraLarge);
     expect(restored.reduceMotion, isTrue);
+    expect(restored.soundEffects, isTrue);
+    await restored.setSoundEffects(false);
+    FFAppState.reset();
+    await FFAppState().initializePersistedState();
+    expect(FFAppState().devicePreferences.soundEffects, isFalse);
   });
 }

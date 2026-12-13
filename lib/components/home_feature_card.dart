@@ -3,8 +3,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-import '/services/startup_images.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
+import '/services/interface_sounds.dart';
+import '/services/startup_images.dart';
+import 'eclat_painter.dart';
 
 enum HomeFeatureTone { draws, chance }
 
@@ -60,18 +62,18 @@ class _HomeFeatureCardState extends State<HomeFeatureCard>
         curve: Curves.easeOut,
       ),
     );
-    _entranceScale = Tween<double>(begin: 0.985, end: 1.0).animate(
+    _entranceScale = Tween<double>(begin: 0.945, end: 1.0).animate(
       CurvedAnimation(
         parent: _entranceController,
         curve: Interval(
           entranceStart,
           1.0,
-          curve: Curves.easeOutCubic,
+          curve: Curves.easeOutBack,
         ),
       ),
     );
     _entranceOffset = Tween<Offset>(
-      begin: const Offset(0.0, 0.045),
+      begin: const Offset(0.0, 0.075),
       end: Offset.zero,
     ).animate(
       CurvedAnimation(
@@ -129,9 +131,14 @@ class _HomeFeatureCardState extends State<HomeFeatureCard>
     final duration =
         reduceMotion ? Duration.zero : const Duration(milliseconds: 180);
 
+    void open() {
+      InterfaceSounds.play(context, InterfaceCue.card);
+      widget.onTap();
+    }
+
     return Semantics(
       button: true,
-      onTap: widget.onTap,
+      onTap: open,
       label: widget.title,
       excludeSemantics: true,
       child: FadeTransition(
@@ -157,129 +164,138 @@ class _HomeFeatureCardState extends State<HomeFeatureCard>
                 duration: duration,
                 curve: Curves.easeOutCubic,
                 child: AnimatedContainer(
-                  key: ValueKey('home-feature-gradient-${widget.semanticId}'),
-                  duration: duration,
-                  decoration: BoxDecoration(
-                    gradient: tokens.home.membership,
-                    image: const DecorationImage(
-                      image: AssetImage('assets/images/home/brushed_gold.webp'),
-                      fit: BoxFit.cover,
-                    ),
-                    borderRadius: cardRadius,
-                    border: border,
-                    boxShadow: [tokens.shadow.sm],
-                  ),
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      key: ValueKey('home-feature-card-${widget.semanticId}'),
+                    key: ValueKey('home-feature-gradient-${widget.semanticId}'),
+                    duration: duration,
+                    decoration: BoxDecoration(
+                      gradient: tokens.home.membership,
+                      image: const DecorationImage(
+                        image:
+                            AssetImage('assets/images/home/brushed_gold.webp'),
+                        fit: BoxFit.cover,
+                      ),
                       borderRadius: cardRadius,
-                      splashColor: foreground.withValues(alpha: .10),
-                      highlightColor: foreground.withValues(alpha: .06),
-                      hoverColor: foreground.withValues(alpha: .035),
-                      onHighlightChanged: (pressed) {
-                        if (_pressed != pressed) {
-                          setState(() => _pressed = pressed);
-                        }
-                      },
-                      onTap: widget.onTap,
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final width = constraints.maxWidth;
-                          final scaler = MediaQuery.textScalerOf(context);
-                          final portrait =
-                              width / (scaler.scale(16) / 16) < 240;
-                          final inset = width < 175
-                              ? tokens.spacing.sm + tokens.spacing.xs
-                              : tokens.spacing.md;
-                          final artSize = portrait
-                              ? math.min(width * .53, widget.minHeight * .75)
-                              : math.min(widget.minHeight * 1.04, width * .42);
-                          final artTop = -artSize * (portrait ? .18 : .07);
-                          final artRight =
-                              portrait ? tokens.spacing.xs : tokens.spacing.sm;
-                          // Keep compact two-column titles clear of the floating
-                          // support button when the row meets the bottom edge.
-                          final titleEndInset = portrait
-                              ? (width < 160 ? tokens.spacing.xl : inset)
-                              : artSize + artRight;
-                          final title = Text(
-                            widget.title,
-                            key: ValueKey(
-                                'home-feature-title-${widget.semanticId}'),
-                            style: theme.titleLarge.override(
-                              color: foreground,
-                              fontSize: (width * (portrait ? .117 : .083))
-                                  .clamp(17.0, 39.0),
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -.65,
-                              lineHeight: 1.02,
-                            ),
-                          );
-                          return Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Positioned(
-                                top: artTop,
-                                right: artRight,
-                                width: artSize,
-                                height: artSize,
-                                child: IgnorePointer(
-                                  child: AnimatedScale(
-                                    key: ValueKey(
-                                        'home-feature-artwork-motion-${widget.semanticId}'),
-                                    scale: artworkScale *
-                                        (reduceMotion
-                                            ? 1.0
-                                            : (_pressed
-                                                ? .97
-                                                : (_hovered ? 1.03 : 1))),
-                                    duration: duration,
-                                    child: HomeRaisedArtwork(
-                                      asset: widget.assetPath,
-                                      imageKey: ValueKey(
-                                          'home-feature-image-${widget.semanticId}'),
-                                      width: artSize,
-                                      fallback: draws
-                                          ? Icons.confirmation_number_outlined
-                                          : Icons.close_rounded,
-                                      foreground: foreground,
+                      border: border,
+                      boxShadow: [tokens.shadow.sm],
+                    ),
+                    child: CustomPaint(
+                      painter: EclatPainter(theme, EclatSurface.gold,
+                          portrait: MediaQuery.sizeOf(context).width < 600),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: InkWell(
+                          key: ValueKey(
+                              'home-feature-card-${widget.semanticId}'),
+                          borderRadius: cardRadius,
+                          splashColor: foreground.withValues(alpha: .10),
+                          highlightColor: foreground.withValues(alpha: .06),
+                          hoverColor: foreground.withValues(alpha: .035),
+                          onHighlightChanged: (pressed) {
+                            if (_pressed != pressed) {
+                              setState(() => _pressed = pressed);
+                            }
+                          },
+                          onTap: open,
+                          enableFeedback: false,
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final width = constraints.maxWidth;
+                              final scaler = MediaQuery.textScalerOf(context);
+                              final portrait =
+                                  width / (scaler.scale(16) / 16) < 240;
+                              final inset = width < 175
+                                  ? tokens.spacing.sm + tokens.spacing.xs
+                                  : tokens.spacing.md;
+                              final artSize = portrait
+                                  ? math.min(
+                                      width * .46, widget.minHeight * .65)
+                                  : math.min(
+                                      widget.minHeight * 1.04, width * .42);
+                              final artTop = -artSize * (portrait ? .24 : .07);
+                              final artRight = tokens.spacing.sm;
+                              final titleEndInset = portrait
+                                  ? (width < 160 ? tokens.spacing.xl : inset)
+                                  : artSize + artRight;
+                              final title = Text(
+                                widget.title,
+                                key: ValueKey(
+                                    'home-feature-title-${widget.semanticId}'),
+                                style: theme.titleLarge.override(
+                                  color: foreground,
+                                  fontSize: (width * (portrait ? .112 : .083))
+                                      .clamp(17.0, 39.0),
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -.52,
+                                  lineHeight: 1.02,
+                                ),
+                              );
+                              return Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Positioned(
+                                    top: artTop,
+                                    right: artRight,
+                                    width: artSize,
+                                    height: artSize,
+                                    child: IgnorePointer(
+                                      child: AnimatedScale(
+                                        key: ValueKey(
+                                            'home-feature-artwork-motion-${widget.semanticId}'),
+                                        scale: artworkScale *
+                                            (reduceMotion
+                                                ? 1.0
+                                                : (_pressed
+                                                    ? .97
+                                                    : (_hovered ? 1.03 : 1))),
+                                        duration: duration,
+                                        child: HomeRaisedArtwork(
+                                          asset: widget.assetPath,
+                                          imageKey: ValueKey(
+                                              'home-feature-image-${widget.semanticId}'),
+                                          width: artSize,
+                                          fallback: draws
+                                              ? Icons
+                                                  .confirmation_number_outlined
+                                              : Icons.close_rounded,
+                                          foreground: foreground,
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  minHeight: math.max(
-                                      0,
-                                      widget.minHeight -
-                                          border.dimensions.vertical),
-                                ),
-                                child: Padding(
-                                  padding: EdgeInsets.fromLTRB(
-                                    inset,
-                                    portrait
-                                        ? artSize * .77
-                                        : tokens.spacing.sm,
-                                    titleEndInset,
-                                    portrait ? inset : tokens.spacing.sm,
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      minHeight: math.max(
+                                          0,
+                                          widget.minHeight -
+                                              border.dimensions.vertical),
+                                    ),
+                                    child: Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        inset,
+                                        portrait
+                                            ? artSize * .76
+                                            : tokens.spacing.sm,
+                                        titleEndInset,
+                                        portrait
+                                            ? tokens.spacing.sm +
+                                                tokens.spacing.xs
+                                            : tokens.spacing.sm,
+                                      ),
+                                      child: Align(
+                                        heightFactor: 1,
+                                        alignment: portrait
+                                            ? Alignment.bottomLeft
+                                            : Alignment.centerLeft,
+                                        child: title,
+                                      ),
+                                    ),
                                   ),
-                                  child: Align(
-                                    heightFactor: 1,
-                                    alignment: portrait
-                                        ? Alignment.bottomLeft
-                                        : Alignment.centerLeft,
-                                    child: title,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
+                                ],
+                              );
+                            },
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                ),
+                    )),
               ),
             ),
           ),

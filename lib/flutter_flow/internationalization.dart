@@ -325,6 +325,11 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'en': "Extra large",
       'cr': "Gwo anpil",
     },
+    'settings_sounds': {
+      'fr': 'Effets sonores',
+      'en': 'Sound effects',
+      'cr': 'Efè sonò',
+    },
     'settings_motion': {
       'fr': "Animations",
       'en': "Animations",

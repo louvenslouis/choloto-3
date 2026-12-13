@@ -432,6 +432,39 @@ class FFHomeMaterials {
         borderRadius: BorderRadius.circular(theme.designToken.radius.md),
       );
 
+  // Éclat uses the bright end of each ramp to light the artwork.
+  // Keep copy on the darker half of the amethyst and sapphire backgrounds.
+  List<Color> get purplePrism => const [
+        Color(0xFF290963),
+        Color(0xFF5913AC),
+        Color(0xFF9923F5),
+        Color(0xFFFF3BAD)
+      ];
+  List<Color> get bluePrism => const [
+        Color(0xFF081C55),
+        Color(0xFF143DB2),
+        Color(0xFF1D70F6),
+        Color(0xFF47EAFF)
+      ];
+  List<Color> get foil => [
+        theme.onDecorative,
+        theme.designToken.vip.goldLight,
+        const Color(0xFFFFE153),
+        const Color(0xFFFFB204),
+        const Color(0xFFDA6A08)
+      ];
+  BoxDecoration get eclatPanel => BoxDecoration(
+      borderRadius: BorderRadius.circular(theme.designToken.radius.md),
+      border: Border.all(color: heroGlow.withValues(alpha: .38)),
+      gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.lerp(heroGlow, surface.colors.first, .83)!,
+            surface.colors.last,
+            Color.lerp(heroGlow, surface.colors.last, .82)!
+          ]));
+
   Color get mutedText => const Color(0xFFB9C4D9);
   Color get videoAccent => const Color(0xFFFF8793);
   Color get statsAccent => theme.warning;
@@ -469,6 +502,20 @@ class FFVipTypography {
   TextStyle pairSeparator(TextStyle numeral) =>
       numeral.copyWith(fontWeight: FontWeight.w400, letterSpacing: .4);
 
+  TextStyle posterNumber(double size) => numeral(size).copyWith(
+        fontWeight: const FontWeight(665),
+        fontVariations: [
+          const FontVariation.width(83),
+          FontVariation.opticalSize(size),
+        ],
+        shadows: [
+          Shadow(
+              color: theme.primaryBackground.withValues(alpha: .7),
+              offset: const Offset(0, 2),
+              blurRadius: 4)
+        ],
+      );
+
   TextStyle category({required bool compact}) {
     final size = compact ? 15.0 : 18.0;
     return theme.titleSmall.copyWith(
@@ -497,6 +544,39 @@ class FFVipTypography {
       shadows: [Shadow(color: vip.illustrationInk, offset: const Offset(0, 1))],
     );
   }
+
+  TextStyle predictionTitle({required bool compact, required bool narrow}) {
+    final size = narrow
+        ? 14.0
+        : compact
+            ? 15.0
+            : 18.0;
+    final vip = theme.designToken.vip;
+    return theme.titleSmall.copyWith(
+      color: vip.goldLight,
+      fontSize: size,
+      fontWeight: const FontWeight(620),
+      fontVariations: [
+        FontVariation.opticalSize(size),
+        FontVariation.width(narrow ? 82 : 90),
+      ],
+      letterSpacing: narrow ? .65 : size * .084,
+      height: 1.12,
+      shadows: [
+        Shadow(
+            color: vip.illustrationInk,
+            offset: const Offset(0, 1),
+            blurRadius: 2)
+      ],
+    );
+  }
+
+  TextStyle posterSign(TextStyle digits, String sign) =>
+      pairSeparator(digits).copyWith(
+        color: theme.designToken.vip.goldLight,
+        fontSize: digits.fontSize! * (sign == '*' ? .95 : .68),
+        fontWeight: FontWeight.w600,
+      );
 
   TextStyle get market => GoogleFonts.inter(
         textStyle: theme.labelSmall,
@@ -560,8 +640,65 @@ class FFVipMaterials {
     return Color.lerp(base, illustrationInk, .24)!;
   }
 
-  Color posterShade(FFVipJewel jewel) =>
-      posterGround(jewel).withValues(alpha: .78);
+  // Neutral midnight under the numerals, coloured reflections near the jewel.
+  LinearGradient posterVelvet(FFVipJewel jewel) {
+    final ink =
+        Color.lerp(theme.designToken.background.home, illustrationInk, .36)!;
+    return LinearGradient(
+      begin: const Alignment(-.85, -1.2),
+      end: const Alignment(.9, .9),
+      colors: [
+        Color.lerp(ink, jewel.light, .25)!,
+        Color.lerp(ink, jewel.light, .05)!,
+        Color.lerp(ink, jewel.light, .14)!,
+        Color.lerp(ink, jewel.light, .4)!,
+      ],
+      stops: const [0, .40, .68, 1],
+    );
+  }
+
+  Color get champagne => Color.lerp(
+      theme.designToken.home.membership.colors.first, goldLight, .58)!;
+
+  static const silkAsset = 'assets/images/vip_predictions/amethyst_silk.webp';
+
+  Color get canopy => Color.lerp(
+      illustrationInk, theme.designToken.home.vipAmethyst.colors.first, .18)!;
+
+  LinearGradient get memberBackground => LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          canopy,
+          theme.designToken.background.home,
+          theme.primaryBackground,
+        ],
+        stops: const [0, .34, 1],
+      );
+
+  LinearGradient get medallion => LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [champagne, goldLight, goldShade, champagne, goldLight],
+        stops: const [0, .24, .54, .81, 1],
+      );
+
+  LinearGradient predictionEdge(FFVipJewel jewel) {
+    final reflection = Color.lerp(champagne, jewel.light, .54)!;
+    return LinearGradient(
+      begin: const Alignment(-1, -.45),
+      end: const Alignment(1, .55),
+      colors: [
+        champagne.withValues(alpha: .82),
+        reflection.withValues(alpha: .50),
+        jewel.light.withValues(alpha: .30),
+        reflection.withValues(alpha: .44),
+        goldLight.withValues(alpha: .88),
+        reflection.withValues(alpha: .4),
+      ],
+      stops: const [0, .16, .48, .79, .94, 1],
+    );
+  }
 
   LinearGradient posterLight(FFVipJewel jewel) {
     final violet = theme.designToken.home.vipAmethyst.colors.first;
@@ -589,21 +726,6 @@ class FFVipMaterials {
         ],
         stops: const [0, .18, .48, .76, 1],
       );
-
-  LinearGradient titleRibbon(FFVipJewel jewel) {
-    final amethyst = theme.designToken.home.vipAmethyst.colors;
-    return LinearGradient(
-      begin: const Alignment(-.4, -1),
-      end: const Alignment(.4, 1),
-      colors: [
-        Color.lerp(amethyst.first, illustrationInk, .16)!,
-        Color.lerp(amethyst[1], jewel.light, .18)!,
-        Color.lerp(amethyst[2], jewel.light, .15)!,
-        Color.lerp(amethyst.first, illustrationInk, .25)!,
-      ],
-      stops: const [0, .42, .60, 1],
-    );
-  }
 
   /// The engraved member pass and offer share the home amethyst texture.
   BoxDecoration get pass {
@@ -728,6 +850,18 @@ class FFRadius {
 class FFShadows {
   const FFShadows(this.theme);
   final FlutterFlowTheme theme;
+  BoxShadow get medalGlow => BoxShadow(
+      color: theme.designToken.home.purplePrism[2].withValues(alpha: .27),
+      blurRadius: 24,
+      offset: const Offset(0, 6));
+  BoxShadow tabGlow(Color accent) =>
+      BoxShadow(color: accent.withValues(alpha: .25), blurRadius: 14);
+  BoxShadow ball(double size) => BoxShadow(
+      blurRadius: size * .071,
+      offset: Offset(0, size * .05),
+      color: theme.onPrimary.withValues(alpha: .45));
+  BoxShadow goldEdge(double scale) => BoxShadow(
+      color: theme.designToken.home.foil.last, offset: Offset(0, 2 * scale));
   BoxShadow get sm => const BoxShadow(
       blurRadius: 3.0,
       color: const Color(0x1A000000),

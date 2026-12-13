@@ -4,21 +4,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lottie/lottie.dart';
 
+import '/flutter_flow/flutter_flow_theme.dart';
+import '/services/interface_sounds.dart';
 import 'bingo_ball_backdrop.dart';
 import 'bingo_confetti_sound.dart'
     if (dart.library.js_interop) 'bingo_confetti_sound_web.dart';
 
-/// Plays the Bingo burst in viewport coordinates, outside the portrait card.
+/// Keeps the gesture listener around the reader even when the burst is drawn
+/// between the backdrop and the result.
 class BingoScreenConfetti extends StatefulWidget {
   const BingoScreenConfetti({
     super.key,
     required this.storyId,
     required this.child,
+    this.foregroundBuilder,
   });
 
   /// A null ID marks a non-Bingo page in the mixed story reader.
   final Object? storyId;
   final Widget child;
+  final Widget Function(Widget background)? foregroundBuilder;
   // The three ribbons use keyed outlines. Runtime Lottie trim paths caused
   // recursive path measurement while painting these ribbons on the Web.
   static const _asset = 'assets/jsons/Confetti.json';
@@ -32,13 +37,13 @@ class BingoScreenConfetti extends StatefulWidget {
 
   static void warmUp(BuildContext context) {
     unawaited(_preloadCard(context));
-    unawaited(precacheImage(
-        const AssetImage('assets/images/bg_bingo_-_Moyenne.jpeg'), context));
     if (MediaQuery.disableAnimationsOf(context)) return;
     AssetLottie(_asset, backgroundLoading: true)
         .load(context: context)
         .ignore();
-    unawaited((_spare ??= BingoConfettiSound()).prepare());
+    if (InterfaceSounds.enabledOf(context)) {
+      unawaited((_spare ??= BingoConfettiSound()).prepare());
+    }
   }
 
   static void releaseWarmup() {
@@ -84,11 +89,13 @@ class _BingoScreenConfettiState extends State<BingoScreenConfetti>
     _burst++;
     _showBurst = false;
     _animation.reset();
-    _sound = _enabled ? BingoScreenConfetti._takeSound() : null;
-    final sound = _sound;
-    if (sound != null) {
+    _sound = null;
+    if (_enabled) {
       _cardReady = BingoScreenConfetti._preloadCard(context);
-      unawaited(sound.prepare());
+      if (InterfaceSounds.enabledOf(context)) {
+        _sound = BingoScreenConfetti._takeSound();
+        unawaited(_sound!.prepare());
+      }
     }
   }
 
@@ -136,7 +143,7 @@ class _BingoScreenConfettiState extends State<BingoScreenConfetti>
 
   Future<void> _start(int burst, LottieComposition composition) async {
     final sound = _sound;
-    if (sound == null || burst != _burst) return;
+    if (!_enabled || burst != _burst) return;
     // A missing or slow audio device must never hold up the reader or play
     // a delayed chime after the visual has already started.
     await _cardReady;
@@ -155,12 +162,16 @@ class _BingoScreenConfettiState extends State<BingoScreenConfetti>
         if (!mounted || burst != _burst || !_visible) return;
         _animation.duration = composition.duration;
         _animation.forward(from: 0);
-        sound.playPrepared();
+        if (InterfaceSounds.enabledOf(context)) sound?.playPrepared();
         unawaited(_impact());
       });
       binding.ensureVisualUpdate();
     }
 
+    if (sound == null) {
+      scheduleBurst();
+      return;
+    }
     _audioDeadline = Timer(const Duration(milliseconds: 160), scheduleBurst);
     await sound.prepare();
     scheduleBurst();
@@ -179,32 +190,33 @@ class _BingoScreenConfettiState extends State<BingoScreenConfetti>
   @override
   Widget build(BuildContext context) {
     final burst = _burst;
-    return Stack(fit: StackFit.expand, children: [
-      Listener(
-        onPointerUp: (_) {
-          if (_visible && (_sound?.retryAfterGesture() ?? false)) {
-            _animation.forward(from: 0);
-            unawaited(_impact());
-          }
-        },
-        child: widget.child,
-      ),
+    final spacing = FlutterFlowTheme.of(context).designToken.spacing;
+    final background = Stack(fit: StackFit.expand, children: [
+      widget.child,
       if (_enabled)
-        Positioned.fill(
-          child: IgnorePointer(
-            key: const ValueKey('bingo-screen-confetti'),
-            child: ExcludeSemantics(
-              child: ClipRect(
-                child: Opacity(
-                  opacity: _showBurst ? 1 : 0,
-                  child: Lottie.asset(
-                    BingoScreenConfetti._asset,
-                    key: ValueKey(burst),
-                    controller: _animation,
-                    fit: BoxFit.cover,
-                    repeat: false,
-                    onLoaded: (composition) =>
-                        unawaited(_start(burst, composition)),
+        IgnorePointer(
+          key: const ValueKey('bingo-screen-confetti'),
+          child: ExcludeSemantics(
+            child: SafeArea(
+              child: Padding(
+                padding:
+                    EdgeInsets.only(top: kMinInteractiveDimension + spacing.lg),
+                child: FractionallySizedBox(
+                  alignment: Alignment.topCenter,
+                  heightFactor: .45,
+                  child: ClipRect(
+                    child: Opacity(
+                      opacity: _showBurst ? 1 : 0,
+                      child: Lottie.asset(
+                        BingoScreenConfetti._asset,
+                        key: ValueKey(burst),
+                        controller: _animation,
+                        fit: BoxFit.cover,
+                        repeat: false,
+                        onLoaded: (composition) =>
+                            unawaited(_start(burst, composition)),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -212,5 +224,16 @@ class _BingoScreenConfettiState extends State<BingoScreenConfetti>
           ),
         ),
     ]);
+    return Listener(
+      onPointerUp: (_) {
+        if (_visible &&
+            InterfaceSounds.enabledOf(context) &&
+            (_sound?.retryAfterGesture() ?? false)) {
+          _animation.forward(from: 0);
+          unawaited(_impact());
+        }
+      },
+      child: widget.foregroundBuilder?.call(background) ?? background,
+    );
   }
 }

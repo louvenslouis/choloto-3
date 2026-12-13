@@ -640,6 +640,130 @@ void main() {
     }
   }
 
+  group('Bingo story comment previews', () {
+    final messages = [
+      for (final (index, text)
+          in ['Mwen pran l tou!', 'Bravo!', 'Men nimewo pa m!'].indexed)
+        parseBingoPublicComment(id: 'preview-$index', data: {'text': text})!,
+    ];
+    final open =
+        find.byKey(const ValueKey('bingo-story-comments-preview-open'));
+    final front =
+        find.byKey(const ValueKey('bingo-story-comment-preview-text'));
+
+    Future<void> show(
+      WidgetTester tester, {
+      required int count,
+      required VoidCallback onOpen,
+      List<BingoPublicComment> previews = const [],
+      Animation<double> progress = const AlwaysStoppedAnimation(.1),
+    }) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(_localizedTestApp(
+        locale: const Locale('fr'),
+        themeMode: ThemeMode.dark,
+        child: BingoStatusFrame(
+          commentCount: count,
+          commentPreviews: previews,
+          progressAnimation: progress,
+          onViewComments: onOpen,
+          child: const SizedBox.shrink(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('no previews only show the discussion link for a known total',
+        (tester) async {
+      var opened = false;
+      await show(tester, count: 0, onOpen: () => opened = true);
+      expect(open, findsNothing);
+      expect(front, findsNothing);
+      await show(tester, count: 7, onOpen: () => opened = true);
+      expect(front, findsNothing);
+      final strings = FFLocalizations(const Locale('fr'));
+      expect(find.text('${strings.getText('bingo_comments_view_all')} · 7'),
+          findsOneWidget);
+      await tester.tap(open);
+      expect(opened, isTrue);
+    });
+
+    for (final count in [1, 2, 3]) {
+      testWidgets('shows $count previews with a shared discussion target',
+          (tester) async {
+        final previews = messages.take(count).toList();
+        var opens = 0;
+        await show(tester,
+            count: count, previews: previews, onOpen: () => opens++);
+        expect(find.byType(BingoCommentAvatar), findsNWidgets(count));
+        final text = tester.widget<Text>(front);
+        expect(text.textSpan?.toPlainText(), messages.first.text);
+        expect(text.maxLines, 2);
+        final centers = previews
+            .map((comment) => tester.getCenter(find.text(comment.text)))
+            .toList();
+        for (var i = 1; i < centers.length; i++) {
+          expect(centers[i].dy, lessThan(centers[i - 1].dy));
+        }
+        for (final center in centers) {
+          await tester.tapAt(center);
+          await tester.pump();
+        }
+        expect(opens, count);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets(
+        'foreground follows playback, pauses and respects reduced motion',
+        (tester) async {
+      final progress = AnimationController(vsync: tester, value: .1);
+      addTearDown(progress.dispose);
+      await show(tester,
+          count: 12,
+          previews: [
+            ...messages,
+            parseBingoPublicComment(
+                id: 'older', data: {'text': 'Plus ancien'})!,
+          ],
+          progress: progress,
+          onOpen: () {});
+      expect(find.byType(BingoCommentAvatar), findsNWidgets(3));
+      expect(find.text('Plus ancien'), findsNothing);
+      final bounds = tester.getRect(open);
+      String? current() => tester.widget<Text>(front).textSpan?.toPlainText();
+      expect(current(), messages.first.text);
+      progress.value = .184;
+      await tester.pump();
+      final moving = tester.getRect(find.text(messages[1].text));
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.getRect(find.text(messages[1].text)), moving);
+      expect(tester.getRect(open), bounds);
+      progress.value = .28;
+      await tester.pumpAndSettle();
+      expect(current(), messages[1].text);
+      await tester.pump(const Duration(seconds: 4));
+      expect(current(), messages[1].text);
+      progress.value = .49;
+      await tester.pumpAndSettle();
+      expect(current(), messages[2].text);
+      expect(tester.getRect(open), bounds);
+      tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester
+          .binding.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await tester.pumpAndSettle();
+      expect(current(), messages.first.text);
+      progress.value = .28;
+      await tester.pumpAndSettle();
+      expect(current(), messages.first.text);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   for (final locale in const [Locale('fr'), Locale('en'), Locale('cr')]) {
     for (final themeMode in const [ThemeMode.dark, ThemeMode.light]) {
       for (final viewport in const [
@@ -685,18 +809,15 @@ void main() {
                     onViewComments: () => viewCommentsPressed = true,
                     onCommentPressed: () => commentPressed = true,
                     commentCount: 12,
-                    commentPreview: BingoPublicComment(
-                      id: 'preview-comment',
-                      userId: 'anonymous-member',
-                      text: 'Une combinaison vraiment gagnante !',
-                      createdAt: DateTime(2026, 8, 31, 12),
-                      updatedAt: DateTime(2026, 8, 31, 12),
-                      adminLiked: false,
-                      adminReply: '',
-                      adminReplyAt: null,
-                      likeCount: 0,
-                      likedByCurrentUser: false,
-                    ),
+                    commentPreviews: [
+                      parseBingoPublicComment(
+                        id: 'preview-comment',
+                        data: {
+                          'user': 'anonymous-member',
+                          'text': 'Une combinaison vraiment gagnante !',
+                        },
+                      )!,
+                    ],
                     commentFeedback: FFLocalizations(locale)
                         .getText('bingo_story_comment_success'),
                     commentStatus: const BingoCommentStatus(
@@ -789,11 +910,12 @@ void main() {
               ),
               findsOneWidget,
             );
+            expect(find.text('12'), findsOneWidget);
             expect(
               find.text(
                 '${FFLocalizations(locale).getText('bingo_comments_view_all')} · 12',
               ),
-              findsOneWidget,
+              findsNothing,
             );
             expect(
               find.byKey(const ValueKey('bingo-story-comment-field')),

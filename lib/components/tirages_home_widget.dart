@@ -7,6 +7,7 @@ import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
+import '/services/interface_sounds.dart';
 import '/settings/device_preferences.dart';
 import '/tirages/tirages/draw_share_button.dart';
 import 'draw_result_chip.dart';
@@ -64,7 +65,11 @@ class _TiragesHomeWidgetState extends State<TiragesHomeWidget> {
                   child: Text(
                     strings.getText('home_latest_results'),
                     style: theme.headlineSmall.override(
-                      fontSize: wide ? 32 : 22,
+                      fontSize: wide
+                          ? 32
+                          : constraints.maxWidth < 315
+                              ? 17
+                              : 21,
                       fontWeight: FontWeight.w800,
                       lineHeight: 1.15,
                     ),
@@ -80,6 +85,7 @@ class _TiragesHomeWidgetState extends State<TiragesHomeWidget> {
                   icon:
                       Icon(Icons.refresh_rounded, color: tokens.home.mutedText),
                   onPressed: () {
+                    InterfaceSounds.play(context, InterfaceCue.tab);
                     logFirebaseEvent('TIRAGES_HOME_COMP_refresh_ICN_ON_TAP');
                     logFirebaseEvent('IconButton_update_component_state');
                     setState(() => _model.loadDraws(refresh: true));
@@ -92,9 +98,9 @@ class _TiragesHomeWidgetState extends State<TiragesHomeWidget> {
                   buttonSize: kMinInteractiveDimension,
                   borderRadius: tokens.radius.full,
                   focusBorderSide: BorderSide(color: theme.primary, width: 2),
-                  icon: Icon(Icons.arrow_forward_rounded,
-                      color: tokens.home.mutedText),
+                  icon: Icon(Icons.arrow_forward_rounded, color: theme.primary),
                   onPressed: () {
+                    InterfaceSounds.play(context, InterfaceCue.card);
                     logFirebaseEvent('TIRAGES_HOME_COMP_VOIR_TOUT_BTN_ON_TAP');
                     logFirebaseEvent('Button_navigate_to');
                     context.pushNamed(TiragesWidget.routeName);
@@ -103,9 +109,9 @@ class _TiragesHomeWidgetState extends State<TiragesHomeWidget> {
               ),
             ],
           ),
-          SizedBox(height: tokens.spacing.xs),
+          SizedBox(height: tokens.spacing.sm),
           DecoratedBox(
-            decoration: tokens.home.panel,
+            decoration: tokens.home.eclatPanel,
             child: ListenableBuilder(
               listenable: FFAppState().devicePreferences,
               builder: (context, _) {
@@ -250,9 +256,12 @@ class _DrawSurfaceState extends State<_DrawSurface>
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
       final wide = width >= 520;
-      final horizontal = wide ? tokens.spacing.lg : tokens.spacing.md;
-      final vertical =
-          wide ? tokens.spacing.md : tokens.spacing.sm + tokens.spacing.xs;
+      final horizontal = wide
+          ? tokens.spacing.lg
+          : width < 312
+              ? tokens.spacing.sm
+              : tokens.spacing.md;
+      final vertical = wide ? tokens.spacing.md : tokens.spacing.sm;
       final logoSize = wide ? 56.0 : 40.0;
       final spacing = wide ? tokens.spacing.md : tokens.spacing.sm;
       return Padding(
@@ -343,7 +352,7 @@ class _DrawSurfaceState extends State<_DrawSurface>
             final chipSize = math.max(
               wide
                   ? (width * .08).clamp(48.0, 64.0)
-                  : (width * .116).clamp(42.0, 44.0),
+                  : (width < 312 ? 40.0 : (width * .116).clamp(42.0, 44.0)),
               textScale.scale(18) + 14,
             );
             final chipGap = wide ? tokens.spacing.sm : tokens.spacing.xs;

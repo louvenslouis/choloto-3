@@ -21,6 +21,7 @@ class BingoShareableStory extends StatefulWidget {
     this.active = true,
     this.showWinBanner = false,
     this.navigationBehind = false,
+    this.fullBleed = false,
     this.onSharingChanged,
     this.layoutBuilder,
   });
@@ -29,6 +30,7 @@ class BingoShareableStory extends StatefulWidget {
   final bool active;
   final bool showWinBanner;
   final bool navigationBehind;
+  final bool fullBleed;
   final ValueChanged<bool>? onSharingChanged;
 
   final Widget Function(Widget poster, Widget shareButton)? layoutBuilder;
@@ -40,6 +42,7 @@ class BingoShareableStory extends StatefulWidget {
         active: active,
         showWinBanner: showWinBanner,
         navigationBehind: navigationBehind,
+        fullBleed: true,
         onSharingChanged: onSharingChanged,
         layoutBuilder: builder,
       );
@@ -176,76 +179,88 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
     final theme = FlutterFlowTheme.of(context);
     final tokens = theme.designToken;
     final artwork = Stack(fit: StackFit.expand, children: [
+      const BingoStoryBackdrop(poster: true),
       const BingoBallBackdrop(animation: AlwaysStoppedAnimation(0)),
       if (result != null) BingoStoryResultTicket(entry: result),
     ]);
-    final corners = BorderRadius.circular(tokens.radius.lg);
-    if (widget.showWinBanner) {
-      // Share the same static banner and ticket that the winner previews.
-      return RepaintBoundary(
-        key: _posterKey,
-        child: ClipRRect(
-            borderRadius: corners,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(gradient: tokens.home.membership),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                        horizontal: tokens.spacing.md,
-                        vertical: tokens.spacing.sm),
-                    child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.emoji_events_rounded,
-                              color: theme.onPrimary, size: 22),
-                          SizedBox(width: tokens.spacing.sm),
-                          Flexible(
-                              child: Text(
-                                  FFLocalizations.of(context)
-                                      .getText('bingo_poster_won'),
-                                  textAlign: TextAlign.center,
-                                  style: tokens.vip.typography
-                                      .heading(18)
-                                      .copyWith(color: theme.onPrimary))),
-                        ]),
-                  ),
-                ),
-                AspectRatio(aspectRatio: 1, child: artwork),
-              ],
-            )),
-      );
-    }
-    return Stack(fit: StackFit.expand, children: [
-      if (_visible && _jpeg == null && (_preparation != null || _sharing))
-        ExcludeSemantics(
-          child: IgnorePointer(
-            child: RepaintBoundary(
-              key: _posterKey,
-              child: ClipRRect(borderRadius: corners, child: artwork),
+    // The preview and the print use the same artwork and optional win banner.
+    final posterArtwork = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.showWinBanner)
+          DecoratedBox(
+            decoration: BoxDecoration(gradient: tokens.home.membership),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                  horizontal: tokens.spacing.md, vertical: tokens.spacing.sm),
+              child:
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(Icons.emoji_events_rounded,
+                    color: theme.onPrimary, size: 22),
+                SizedBox(width: tokens.spacing.sm),
+                Flexible(
+                    child: Text(
+                        FFLocalizations.of(context).getText('bingo_poster_won'),
+                        textAlign: TextAlign.center,
+                        style: tokens.vip.typography
+                            .heading(18)
+                            .copyWith(color: theme.onPrimary))),
+              ]),
             ),
           ),
-        ),
-      BingoWidget(
-        embedded: true,
-        result: result,
-        active: _visible && !_sharing,
-        navigationBehind: widget.navigationBehind,
-      ),
-    ]);
+        AspectRatio(aspectRatio: 1, child: artwork),
+      ],
+    );
+    return Stack(
+        fit: widget.showWinBanner ? StackFit.passthrough : StackFit.expand,
+        children: [
+          if (_visible && _jpeg == null && (_preparation != null || _sharing))
+            Positioned.fill(
+              child: ExcludeSemantics(
+                child: IgnorePointer(
+                  // Zero opacity would also suppress painting into the capture
+                  // boundary. Clear the composited result outside that boundary.
+                  child: ColorFiltered(
+                    colorFilter: ColorFilter.mode(
+                        theme.primaryBackground, BlendMode.clear),
+                    child: FittedBox(
+                      child: RepaintBoundary(
+                        key: _posterKey,
+                        // The 3× encoder produces a 1080px-wide print on any device.
+                        child: SizedBox(width: 360, child: posterArtwork),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (widget.showWinBanner)
+            ClipRRect(
+                borderRadius: BorderRadius.circular(tokens.radius.lg),
+                child: posterArtwork)
+          else
+            BingoWidget(
+              embedded: true,
+              fullBleed: widget.fullBleed,
+              result: result,
+              active: _visible && !_sharing,
+              navigationBehind: widget.navigationBehind,
+            ),
+        ]);
   }
 
   @override
   Widget build(BuildContext context) {
     final card = LayoutBuilder(builder: _buildCard);
-    final poster = ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 400),
-      child: widget.showWinBanner
-          ? card
-          : AspectRatio(aspectRatio: 1, child: card),
-    );
+    final poster = widget.fullBleed
+        ? card
+        : ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: widget.showWinBanner
+                ? card
+                : AspectRatio(aspectRatio: 1, child: card),
+          );
     final shareButton = Focus(
       canRequestFocus: false,
       onFocusChange: (focused) {
@@ -273,11 +288,17 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
     if (layout != null) return layout(poster, shareButton);
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        padding: EdgeInsets.symmetric(
+            horizontal: widget.fullBleed ? 0 : 14, vertical: 4),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Flexible(child: poster),
           SizedBox(height: FlutterFlowTheme.of(context).designToken.spacing.sm),
-          shareButton,
+          Padding(
+              padding: EdgeInsets.symmetric(
+                  horizontal: widget.fullBleed
+                      ? FlutterFlowTheme.of(context).designToken.spacing.md
+                      : 0),
+              child: shareButton),
         ]),
       ),
     );

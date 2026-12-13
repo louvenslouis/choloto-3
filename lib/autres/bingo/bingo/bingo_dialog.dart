@@ -17,6 +17,7 @@ import 'bingo_screen_confetti.dart';
 import 'bingo_shareable_story.dart';
 import 'bingo_reaction_button.dart';
 import 'bingo_story_button.dart';
+import 'bingo_story_comments.dart';
 import 'bingo_status_pages.dart';
 import 'bingo_widget.dart';
 
@@ -55,7 +56,7 @@ class BingoStatusFrame extends StatelessWidget {
     this.commentStatus,
     this.onViewComments,
     this.commentCount,
-    this.commentPreview,
+    this.commentPreviews = const [],
     this.storyCount = 0,
     this.currentStoryIndex = 0,
     this.progressAnimation,
@@ -79,7 +80,7 @@ class BingoStatusFrame extends StatelessWidget {
   final BingoCommentStatus? commentStatus;
   final VoidCallback? onViewComments;
   final int? commentCount;
-  final BingoPublicComment? commentPreview;
+  final List<BingoPublicComment> commentPreviews;
   final int storyCount;
   final int currentStoryIndex;
   final Animation<double>? progressAnimation;
@@ -131,67 +132,71 @@ class BingoStatusFrame extends StatelessWidget {
             commentStatus: commentStatus,
             onViewComments: onViewComments,
             commentCount: commentCount,
-            commentPreview: commentPreview,
+            commentPreviews: commentPreviews,
+            progress: progressAnimation,
           )
         : null;
-    final viewer = StoryViewerShell(
-      frameKey: const ValueKey('bingo-status-frame'),
-      keyPrefix: 'bingo',
-      background: const BingoStoryBackdrop(),
-      title: localized('bingo_story_label', 'Bingo'),
-      avatar: Container(
-        padding: EdgeInsets.all(theme.designToken.spacing.xs),
-        decoration: BoxDecoration(
-          color: theme.primary,
-          shape: BoxShape.circle,
-        ),
-        child: ClipOval(
-          child: Image.asset(
-            'assets/images/bg_bingo_-_Moyenne.jpeg',
-            fit: BoxFit.cover,
-            color: FFVipJewel.amethyst.light,
-            colorBlendMode: BlendMode.color,
-            excludeFromSemantics: true,
-          ),
-        ),
-      ),
-      publishedAt: publishedAt,
-      storyCount: storyCount,
-      currentStoryIndex: currentStoryIndex,
-      progressAnimation:
-          progressAnimation ?? const AlwaysStoppedAnimation<double>(0.0),
-      navigationEnabled: navigationEnabled,
-      navigationAboveChild: true,
-      foregroundChild: shareable
-          ? content.withLayout((poster, shareButton) => _BingoStoryBody(
-                headerHeight: publishedAt != null
-                    ? max(
-                        kMinInteractiveDimension,
-                        MediaQuery.textScalerOf(context)
-                            .scale(kMinInteractiveDimension))
-                    : onClose != null
-                        ? kMinInteractiveDimension
-                        : 0,
-                footer: engagement(shareButton: shareButton)!,
-                poster: poster,
-              ))
-          : null,
-      showHeader: publishedAt != null,
-      showClose: onClose != null,
-      onPreviousStory: onPreviousStory ?? () {},
-      onNextStory: onNextStory ?? () {},
-      onClose: onClose ?? () {},
-      onPause: onPause,
-      onResume: onResume,
-      previousLabel: localized('bingo_story_previous', 'Previous Bingo'),
-      nextLabel: localized('bingo_story_next', 'Next Bingo'),
-      closeLabel: localized('story_close', 'Close'),
-      bottomOverlay: shareable ? null : engagement(),
-      child: shareable
-          ? const SizedBox.shrink()
-          : present(child, key: const ValueKey('bingo-status-content-area')),
-    );
-    return BingoScreenConfetti(storyId: currentStoryIndex, child: viewer);
+    return BingoScreenConfetti(
+        storyId: currentStoryIndex,
+        child: BingoStoryBackdrop(progress: progressAnimation),
+        foregroundBuilder: (background) => StoryViewerShell(
+              frameKey: const ValueKey('bingo-status-frame'),
+              keyPrefix: 'bingo',
+              background: background,
+              title: localized('bingo_story_label', 'Bingo'),
+              headerDetailColor: theme.designToken.home.mutedText,
+              avatar: Container(
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                      begin: Alignment.bottomLeft,
+                      end: Alignment.topRight,
+                      colors: theme.designToken.home.bluePrism),
+                  border: Border.all(
+                      color: theme.designToken.vip.goldLight, width: 1.5),
+                  shape: BoxShape.circle,
+                ),
+                child: const BingoBubbleBalls(),
+              ),
+              publishedAt: publishedAt,
+              storyCount: storyCount,
+              currentStoryIndex: currentStoryIndex,
+              progressAnimation: progressAnimation ??
+                  const AlwaysStoppedAnimation<double>(0.0),
+              navigationEnabled: navigationEnabled,
+              navigationAboveChild: true,
+              foregroundChild: shareable
+                  ? content.withLayout((poster, shareButton) => _BingoStoryBody(
+                        headerHeight: publishedAt != null
+                            ? max(
+                                kMinInteractiveDimension,
+                                MediaQuery.textScalerOf(context)
+                                    .scale(kMinInteractiveDimension))
+                            : onClose != null
+                                ? kMinInteractiveDimension
+                                : 0,
+                        hasCommentStack: commentPreviews.length > 1,
+                        footer: engagement(shareButton: shareButton)!,
+                        poster: poster,
+                      ))
+                  : null,
+              showHeader: publishedAt != null,
+              showClose: onClose != null,
+              onPreviousStory: onPreviousStory ?? () {},
+              onNextStory: onNextStory ?? () {},
+              onClose: onClose ?? () {},
+              onPause: onPause,
+              onResume: onResume,
+              previousLabel:
+                  localized('bingo_story_previous', 'Previous Bingo'),
+              nextLabel: localized('bingo_story_next', 'Next Bingo'),
+              closeLabel: localized('story_close', 'Close'),
+              bottomOverlay: shareable ? null : engagement(),
+              child: shareable
+                  ? const SizedBox.shrink()
+                  : present(child,
+                      key: const ValueKey('bingo-status-content-area')),
+            ));
   }
 }
 
@@ -199,11 +204,13 @@ class BingoStatusFrame extends StatelessWidget {
 class _BingoStoryBody extends StatelessWidget {
   const _BingoStoryBody({
     required this.headerHeight,
+    required this.hasCommentStack,
     required this.footer,
     required this.poster,
   });
 
   final double headerHeight;
+  final bool hasCommentStack;
   final Widget footer;
   final Widget poster;
 
@@ -215,13 +222,11 @@ class _BingoStoryBody extends StatelessWidget {
         if (headerHeight > 0) SizedBox(height: spacing.md * 2 + headerHeight),
         Expanded(child: LayoutBuilder(builder: (context, viewport) {
           return Column(children: [
-            Expanded(
-                child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: spacing.md),
-              child: Center(child: poster),
-            )),
+            Expanded(child: poster),
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: viewport.maxHeight * .60),
+              constraints: BoxConstraints(
+                maxHeight: viewport.maxHeight * (hasCommentStack ? .70 : .60),
+              ),
               child: SingleChildScrollView(reverse: true, child: footer),
             ),
           ]);
@@ -245,10 +250,12 @@ class _BingoStoryEngagementBar extends StatelessWidget {
     required this.commentStatus,
     required this.onViewComments,
     required this.commentCount,
-    required this.commentPreview,
+    required this.commentPreviews,
+    required this.progress,
   });
 
   final Widget? shareButton;
+  final Animation<double>? progress;
   final DocumentReference? reactionReference;
   final BingoReaction? selectedReaction;
   final bool reactionEnabled;
@@ -260,7 +267,7 @@ class _BingoStoryEngagementBar extends StatelessWidget {
   final BingoCommentStatus? commentStatus;
   final VoidCallback? onViewComments;
   final int? commentCount;
-  final BingoPublicComment? commentPreview;
+  final List<BingoPublicComment> commentPreviews;
 
   @override
   Widget build(BuildContext context) {
@@ -278,7 +285,7 @@ class _BingoStoryEngagementBar extends StatelessWidget {
         child: Container(
           padding: EdgeInsetsDirectional.fromSTEB(
             tokens.spacing.md,
-            tokens.spacing.lg,
+            commentPreviews.isEmpty ? tokens.spacing.lg : tokens.spacing.xs,
             tokens.spacing.md,
             tokens.spacing.md,
           ),
@@ -341,14 +348,19 @@ class _BingoStoryEngagementBar extends StatelessWidget {
                 ),
                 SizedBox(height: tokens.spacing.sm),
               ],
-              if (commentPreview != null) ...[
-                _BingoCommentPreview(
-                  comment: commentPreview!,
+              if (commentPreviews.isNotEmpty) ...[
+                BingoStoryComments(
+                  comments: commentPreviews,
+                  count: commentCount,
+                  progress: progress,
                   onTap: onViewComments,
+                  viewerId: currentUserUid,
                 ),
-                SizedBox(height: tokens.spacing.xs),
-              ],
-              if ((commentCount ?? 0) > 0 && onViewComments != null) ...[
+                SizedBox(
+                    height: MediaQuery.sizeOf(context).height < 670
+                        ? tokens.spacing.sm
+                        : tokens.spacing.md),
+              ] else if ((commentCount ?? 0) > 0 && onViewComments != null) ...[
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: TextButton(
@@ -398,9 +410,10 @@ class _BingoStoryEngagementBar extends StatelessWidget {
                   clipBehavior: Clip.antiAlias,
                   child: Ink(
                     decoration: BoxDecoration(
-                      gradient: tokens.vip.felt,
+                      gradient: tokens.home.surface,
                       borderRadius: BorderRadius.circular(tokens.radius.full),
-                      border: Border.all(color: tokens.vip.illustrationBorder),
+                      border: Border.all(
+                          color: tokens.home.mutedText.withValues(alpha: .2)),
                     ),
                     child: InkWell(
                       key: const ValueKey('bingo-story-comment-open'),
@@ -414,16 +427,16 @@ class _BingoStoryEngagementBar extends StatelessWidget {
                               vertical: tokens.spacing.sm),
                           child: Row(children: [
                             Icon(Icons.chat_bubble_outline_rounded,
-                                size: 20, color: tokens.home.amethystGlow),
+                                size: 20, color: tokens.home.mutedText),
                             SizedBox(width: tokens.spacing.sm),
                             Expanded(
                                 child: Text(commentHint,
                                     style: theme.labelLarge.copyWith(
                                         color: commentEnabled
-                                            ? theme.primaryText
+                                            ? tokens.home.mutedText
                                             : theme.secondaryText))),
                             Icon(Icons.chevron_right_rounded,
-                                size: 20, color: tokens.home.amethystGlow),
+                                size: 20, color: tokens.home.mutedText),
                           ]),
                         ),
                       ),
@@ -432,84 +445,6 @@ class _BingoStoryEngagementBar extends StatelessWidget {
                 ),
               ],
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BingoCommentPreview extends StatelessWidget {
-  const _BingoCommentPreview({
-    required this.comment,
-    required this.onTap,
-  });
-
-  final BingoPublicComment comment;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = FlutterFlowTheme.of(context);
-    final tokens = theme.designToken;
-    final localizations = FFLocalizations.of(context);
-    final isOwned = comment.isOwnedBy(currentUserUid);
-
-    return Semantics(
-      button: onTap != null,
-      child: Material(
-        key: const ValueKey('bingo-story-comment-preview'),
-        color: theme.primaryBackground.withValues(alpha: 0.24),
-        borderRadius: BorderRadius.circular(tokens.radius.sm),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          hoverColor: theme.secondaryBackground.withValues(alpha: 0.48),
-          child: Padding(
-            padding: EdgeInsetsDirectional.symmetric(
-              horizontal: tokens.spacing.sm,
-              vertical: tokens.spacing.xs,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: EdgeInsetsDirectional.only(top: tokens.spacing.xs),
-                  child: BingoCommentAvatar(
-                    key: const ValueKey('bingo-story-comment-preview-avatar'),
-                    comment: comment,
-                    radius: 11.0,
-                  ),
-                ),
-                SizedBox(width: tokens.spacing.sm),
-                Expanded(
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        if (isOwned)
-                          TextSpan(
-                            text:
-                                '${localizations.getText('bingo_comment_you')}  ',
-                            style: theme.bodySmall.copyWith(
-                              color: theme.primaryText,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        TextSpan(
-                          text: comment.text,
-                          style: theme.bodySmall.copyWith(
-                            color: theme.primaryText,
-                          ),
-                        ),
-                      ],
-                    ),
-                    key: const ValueKey('bingo-story-comment-preview-text'),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
@@ -680,7 +615,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
   late final List<DocumentReference?> _reactionReferences;
   late final List<BingoCommentStatus?> _commentStatuses;
   late final List<int?> _commentCounts;
-  late final List<BingoPublicComment?> _commentPreviews;
+  late final List<List<BingoPublicComment>> _commentPreviews;
   final _commentController = TextEditingController();
   late final _pages = bingoStatusPages(widget.stories.map((story) =>
       story.content == null ? story.dataStack : const <DataStackStruct>[]));
@@ -717,9 +652,9 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
       null,
       growable: false,
     );
-    _commentPreviews = List<BingoPublicComment?>.filled(
+    _commentPreviews = List<List<BingoPublicComment>>.filled(
       widget.stories.length,
-      null,
+      const [],
       growable: false,
     );
     _progressController = AnimationController(
@@ -829,10 +764,9 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
   Future<void> _loadCommentStatus(int index) async {
     BingoCommentStatus? status;
     int? count;
-    BingoPublicComment? preview;
+    List<BingoPublicComment>? previews;
     var statusLoaded = false;
     var countLoaded = false;
-    var previewLoaded = false;
     try {
       status = await loadBingoCommentStatus(
         bingoReference: widget.stories[index].reference,
@@ -850,18 +784,17 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
       // The comment total is supporting UI and must not block the story either.
     }
     try {
-      preview = await loadBingoCommentPreview(
+      previews = await loadBingoCommentPreviews(
         bingoReference: widget.stories[index].reference,
       );
-      previewLoaded = true;
     } catch (_) {
       // The compact preview is optional and must not block the story either.
     }
-    if (!mounted || (!statusLoaded && !countLoaded && !previewLoaded)) return;
+    if (!mounted || (!statusLoaded && !countLoaded && previews == null)) return;
     setState(() {
       if (statusLoaded) _commentStatuses[index] = status;
       if (countLoaded) _commentCounts[index] = count;
-      if (previewLoaded) _commentPreviews[index] = preview;
+      if (previews != null) _commentPreviews[index] = previews;
     });
   }
 
@@ -914,6 +847,20 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
         bingoReference: widget.stories[storyIndex].reference,
         controller: _commentController,
         onSubmitted: _submitComment,
+        onDeleted: (id, remaining) {
+          if (!mounted) return;
+          // The sheet already has the next public messages in display order.
+          setState(() {
+            _commentPreviews[storyIndex] = remaining;
+            final total = _commentCounts[storyIndex];
+            if (total != null) {
+              _commentCounts[storyIndex] = max(remaining.length, total - 1);
+            }
+            if (_commentStatuses[storyIndex]?.commentId == id) {
+              _commentStatuses[storyIndex] = null;
+            }
+          });
+        },
         initialCommentId: _commentStatuses[storyIndex]?.commentId,
         autofocus: autofocus,
         canComment:
@@ -1083,7 +1030,7 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
       commentFeedbackIsError: _commentFeedbackIsError,
       commentStatus: _commentStatuses[page.publication],
       commentCount: _commentCounts[page.publication],
-      commentPreview: _commentPreviews[page.publication],
+      commentPreviews: _commentPreviews[page.publication],
       onViewComments: _showComments,
       storyCount: _pages.length,
       currentStoryIndex: index,

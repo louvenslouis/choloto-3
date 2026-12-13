@@ -212,6 +212,7 @@ void _noAction() {}
 
 Widget _member(
         {PredictionRecord? prediction,
+        Widget? bingo,
         String name = 'Mika Jean',
         bool hasPhoto = false,
         VoidCallback? onProfile,
@@ -219,15 +220,17 @@ Widget _member(
         VoidCallback? onTip,
         VoidCallback? onBack}) =>
     VipPageView(
+      bingo: bingo,
       onHistory: onHistory ?? _noAction,
       onTip: onTip ?? _noAction,
-      headerBuilder: (inset) => VipBadgeView(
+      headerBuilder: (inset, split) => VipBadgeView(
         tiers: defaultVipBadges,
         time: (elapsed: const Duration(days: 90), days: 90, partial: false),
         active: true,
         showCollection: false,
         expandedBuilder: (badgeName, medal) => VipPageHeader(
           inset: inset,
+          split: split,
           memberName: name,
           avatar:
               VipHeaderAvatar(name: name, photoUrl: hasPhoto ? photoUrl : ''),
@@ -295,9 +298,12 @@ void _expectPredictionGrid(WidgetTester tester, List<int> rowSizes) {
     final row = cards.sublist(index, index + count);
     expect(row.first.left, closeTo(panel.left, 1));
     expect(row.last.right, closeTo(panel.right, 1));
-    if (index > 0) expect(row.first.top, greaterThan(cards[index - 1].bottom));
+    if (index > 0) {
+      expect(
+          row.first.top - cards[index - 1].bottom, greaterThanOrEqualTo(11.99));
+    }
     for (var i = 1; i < row.length; i++) {
-      expect(row[i].left, greaterThan(row[i - 1].right));
+      expect(row[i].left - row[i - 1].right, greaterThanOrEqualTo(11.99));
       expect(row[i].top, closeTo(row.first.top, 1));
       expect(row[i].bottom, closeTo(row.first.bottom, 1));
       expect(row[i].width, closeTo(row.first.width, 1));
@@ -352,7 +358,7 @@ String _visibleText(Text widget) =>
     widget.data ?? widget.textSpan!.toPlainText(includeSemanticsLabels: false);
 
 Finder _publishedValue(String value) {
-  if (RegExp(r'^\d+\s*[xX×]\s*\d+$').hasMatch(value)) {
+  if (RegExp(r'^\d+\s*[*xX×]\s*\d+$').hasMatch(value)) {
     return find.byWidgetPredicate(
         (widget) => widget is Semantics && widget.properties.label == value);
   }
@@ -394,7 +400,14 @@ Future<void> _expectIllustrationContrast(
         reason: category.id);
     expect(painted.bottom, closeTo(cardRect.bottom, 1), reason: category.id);
     expect(painted.right, closeTo(cardRect.right, 1), reason: category.id);
-    expect(captionRect.center.dy, greaterThan(cardRect.center.dy));
+    final band = category.id == 'extra' &&
+        captionRect.top < cardRect.center.dy &&
+        captionRect.bottom > cardRect.center.dy;
+    if (band) {
+      expect(captionRect.center.dy, closeTo(cardRect.center.dy, 4));
+    } else {
+      expect(captionRect.center.dy, greaterThan(cardRect.center.dy));
+    }
     expect(captionRect.left, lessThan(cardRect.center.dx));
     for (final element
         in find.descendant(of: card, matching: find.byType(Text)).evaluate()) {
@@ -415,7 +428,10 @@ Future<void> _expectIllustrationContrast(
         expect(announcement.first, title);
         expect(announcement.where((label) => label == title), hasLength(1));
       }
-      if (text != title) {
+      if (text != title && band) {
+        expect(tester.getRect(find.byWidget(widget)).left,
+            greaterThan(captionRect.right));
+      } else if (text != title) {
         expect(tester.getRect(find.byWidget(widget)).bottom,
             lessThanOrEqualTo(captionRect.top),
             reason: '${category.id} · $text');
@@ -622,8 +638,7 @@ void main() {
         closeTo(expectedOffset, .1));
   });
 
-  testWidgets(
-      'VIP header fades vertically from amethyst to the page background',
+  testWidgets('VIP silk follows the header and fades into the page',
       (tester) async {
     _setViewport(tester, const Size(390, 844), Brightness.dark);
     final key = GlobalKey();
@@ -647,6 +662,9 @@ void main() {
     await tester.pumpAndSettle();
     final boundary =
         key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    await tester.runAsync(() => precacheImage(
+        const AssetImage(FFVipMaterials.silkAsset), key.currentContext!));
+    await tester.pumpAndSettle();
     final pixels = await _readPixels(tester, boundary);
     final header = tester.getRect(find.byType(VipPageHeader));
     Color pixelAt(Offset point) {
@@ -660,21 +678,24 @@ void main() {
       );
     }
 
-    final x = header.left + 2;
+    final x = header.right - 28;
     final start = pixelAt(Offset(x, header.top + 1));
     final middle = pixelAt(Offset(x, header.center.dy));
     final end = pixelAt(Offset(x, header.bottom - 1));
-    // Raster dithering can vary a channel by one level across the same row.
-    expect(pixelAt(Offset(header.right - 2, header.top + 1)),
-        isSameColorAs(start, threshold: .005));
-    expect(pixelAt(Offset(header.right - 2, header.center.dy)),
-        isSameColorAs(middle, threshold: .005));
+    final silk = tester.widget<Image>(find.byWidgetPredicate((w) =>
+        w is Image && w.image == const AssetImage(FFVipMaterials.silkAsset)));
+    expect(silk.excludeFromSemantics, isTrue);
+    expect(silk.fit, BoxFit.cover);
     expect(start.b, greaterThan(start.r));
-    expect(start.r, greaterThan(start.g));
-    expect(start.computeLuminance(), greaterThan(middle.computeLuminance()));
-    expect(middle.computeLuminance(), greaterThan(end.computeLuminance()));
-    expect(
-        end.computeLuminance(), closeTo(background.computeLuminance(), .001));
+    expect(middle.b, greaterThan(middle.r));
+    expect(middle, isNot(isSameColorAs(background, threshold: .005)));
+    expect(end, isSameColorAs(background, threshold: .01));
+    for (final fraction in [.25, .5, .75, .98]) {
+      expect(
+          pixelAt(
+              Offset(header.left + header.width * fraction, header.bottom - 1)),
+          isSameColorAs(background, threshold: .02));
+    }
   });
 
   for (final brightness in [Brightness.dark, Brightness.light]) {
@@ -721,6 +742,36 @@ void main() {
       });
     }
   }
+
+  testWidgets('the scroll area ends above the actions with or without Bingo',
+      (tester) async {
+    for (final (size, height) in [
+      (const Size(390, 844), null),
+      (const Size(390, 844), 56.0),
+      (const Size(390, 844), 224.0),
+      (const Size(1440, 720), null),
+    ]) {
+      _setViewport(tester, size, Brightness.dark);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(_app(
+          _member(bingo: height == null ? null : SizedBox(height: height))));
+      await tester.pumpAndSettle();
+      final scroll = find.byKey(const PageStorageKey('vip-scroll'));
+      final viewport = tester.getRect(scroll);
+      for (final name in ['history', 'tip']) {
+        final button = find.byKey(ValueKey('vip-$name-button'));
+        expect(viewport.bottom, lessThan(tester.getTopLeft(button).dy));
+        expect(button.hitTestable(), findsOneWidget);
+      }
+      await tester.drag(scroll, const Offset(0, -1600));
+      await tester.pumpAndSettle();
+      expect(
+          tester
+              .getBottomLeft(find.byKey(const ValueKey('vip-prediction-extra')))
+              .dy,
+          lessThanOrEqualTo(viewport.bottom));
+    }
+  });
 
   testWidgets(
       'VIP action pills stay in opposite corners while the final card scrolls clear',
@@ -1067,8 +1118,9 @@ void main() {
         expectRole(style, type.heading(style.fontSize!));
       }
       final panel = find.byType(VipPredictionPanel);
-      final poster =
-          type.posterTitle(compact: tester.getSize(panel).width / scale < 640);
+      final poster = type.predictionTitle(
+          compact: tester.getSize(panel).width / scale < 640,
+          narrow: scale == 2);
       final strings = FFLocalizations.of(tester.element(panel));
       for (final category in _categories) {
         final caption = paragraph(strings.getText(category.label)).text.style!;
@@ -1080,7 +1132,7 @@ void main() {
       for (final value in numbers) {
         final rendered = paragraph(value);
         final style = rendered.text.style!;
-        expectRole(style, type.numeral(style.fontSize!));
+        expectRole(style, type.posterNumber(style.fontSize!));
         expect(style.fontFamily?.toLowerCase(), 'google sans flex');
         expect(style.fontFeatures,
             contains(const ui.FontFeature.tabularFigures()));
@@ -1129,12 +1181,111 @@ void main() {
       final third = tester.getRect(find.text('53'));
       expect(second.top, closeTo(first.top, 1));
       expect(second.left, greaterThan(first.right));
-      if (width == 320) {
-        expect(third.top, greaterThan(first.bottom));
-        expect(third.left, closeTo(first.left, 1));
-      } else {
-        expect(third.top, closeTo(first.top, 1));
-        expect(third.left, greaterThan(second.right));
+      expect(third.top, closeTo(first.top, 1));
+      expect(third.left, greaterThan(second.right));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  // Mirror the published slot counts and separators without saving VIP draws.
+  for (final (width, scale) in [
+    (320.0, 1.0),
+    (390.0, 1.0),
+    (430.0, 1.0),
+    (810.0, 1.0),
+    (1440.0, 1.0),
+    (320.0, 2.0),
+  ]) {
+    testWidgets('published VIP combinations at $width × $scale',
+        (tester) async {
+      _setViewport(
+          tester, Size(width, width == 390 ? 844 : 1000), Brightness.dark);
+      final prediction = _selection('combinations', {
+        'favori': ['07', '81', '', ''],
+        'soutni': ['42', '65', '', ''],
+        'boloto': ['18', '72', '53', ''],
+        'mariage': ['12*34', '07X09', '', ''],
+        'chif3': ['008-102', '773-004', '', ''],
+        'chif4': ['1706', '0087', '', ''],
+        'extra': ['008*09', '', '', ''],
+      });
+      await tester
+          .pumpWidget(_app(_member(prediction: prediction), textScale: scale));
+      await tester.runAsync(() => GoogleFonts.pendingFonts());
+      await tester.pumpAndSettle();
+      _expectPredictionGrid(
+          tester,
+          scale > 1
+              ? _singleRows
+              : width == 1440
+                  ? _wideRows
+                  : _compactRows);
+      for (final category in _categories) {
+        final card = find.byKey(ValueKey('vip-prediction-${category.id}'));
+        final art =
+            tester.getRect(find.byKey(ValueKey('vip-art-${category.id}')));
+        final subject = Rect.fromLTRB(
+            art.left + art.width * .54,
+            art.top + art.height * .24,
+            art.right - art.width * .1,
+            art.bottom - art.height * .28);
+        final caption =
+            FFLocalizations.of(tester.element(card)).getText(category.label);
+        for (final element in find
+            .descendant(of: card, matching: find.byType(RichText))
+            .evaluate()) {
+          final paragraph = element.renderObject! as RenderParagraph;
+          final text = paragraph.text.toPlainText();
+          if (text == caption) {
+            final origin = tester.getTopLeft(card);
+            expect(paragraph.localToGlobal(Offset.zero).dx - origin.dx,
+                inInclusiveRange(8, 16));
+          }
+          final boxes = paragraph.getBoxesForSelection(
+              TextSelection(baseOffset: 0, extentOffset: text.length));
+          expect(boxes.map((box) => box.top).toSet(), hasLength(1),
+              reason: text);
+          for (final box in boxes) {
+            final rect = MatrixUtils.transformRect(
+                paragraph.getTransformTo(null), box.toRect());
+            expect(rect.overlaps(subject), isFalse,
+                reason: '${category.id} · $text · $rect · $subject');
+          }
+        }
+      }
+      if (width == 390 && scale == 1) {
+        final viewport =
+            tester.getRect(find.byKey(const PageStorageKey('vip-scroll')));
+        final extra =
+            tester.getRect(find.byKey(const ValueKey('vip-prediction-extra')));
+        expect(extra.bottom, lessThanOrEqualTo(viewport.bottom));
+        final caption = find.text('EXTRA');
+        final pair = _publishedValue('008*09');
+        expect(
+            tester.getRect(caption).right, lessThan(tester.getRect(pair).left));
+        expect(tester.getCenter(caption).dy,
+            closeTo(tester.getCenter(pair).dy, 4));
+      }
+      for (final raw in ['12*34', '07X09', '008*09']) {
+        expect(_publishedValue(raw), findsOneWidget);
+      }
+      if (scale == 1) {
+        for (final (left, right) in [
+          ('008-102', '1706'),
+          ('773-004', '0087')
+        ]) {
+          expect(tester.getTopLeft(find.text(left)).dy,
+              closeTo(tester.getTopLeft(find.text(right)).dy, 1));
+        }
+      }
+      for (final (first, second) in [
+        ('008-102', '773-004'),
+        ('1706', '0087')
+      ]) {
+        final a = tester.getRect(find.text(first));
+        final b = tester.getRect(find.text(second));
+        expect(b.top, greaterThan(a.bottom));
+        expect(b.left, closeTo(a.left, 1));
       }
       expect(tester.takeException(), isNull);
     });
@@ -1266,16 +1417,19 @@ void main() {
       final period = tester.getRect(find.text('Soir'));
       final probability = tester.getRect(find.text('Probabilité'));
       final percent = tester.getRect(find.text('85%'));
-      expect(period.left, closeTo(date.left, 1));
+      final ring = find.byKey(const ValueKey('vip-percentage-ring'));
+      expect(tester.widget<CircularProgressIndicator>(ring).value, .85);
+      expect(percent.center.dx, closeTo(tester.getCenter(ring).dx, 1));
+      expect(percent.center.dy, closeTo(tester.getCenter(ring).dy, 1));
+      expect(tester.getRect(ring).left, greaterThan(probability.right));
       expect(period.top, greaterThanOrEqualTo(date.bottom - 1));
-      expect(percent.top, greaterThanOrEqualTo(probability.bottom - 1));
+      expect(period.left, greaterThan(date.left));
       if (scenario.scale == 2) {
         expect(probability.top, greaterThan(period.bottom));
-        expect(percent.left, closeTo(date.left, 1));
       } else {
-        expect(probability.left, greaterThan(date.right));
-        expect(probability.top, closeTo(date.top, 1));
-        expect(percent.right, closeTo(probability.right, 1));
+        expect(tester.getRect(ring).left, greaterThanOrEqualTo(date.right));
+        expect(probability.left, greaterThan(period.right));
+        expect(probability.center.dy, closeTo(period.center.dy, 1));
       }
       for (final category in _categories) {
         final card = find.byKey(ValueKey('vip-prediction-${category.id}'));
@@ -1398,6 +1552,7 @@ void main() {
       (tester) async {
     _setViewport(tester, const Size(390, 844), Brightness.dark);
     final prediction = _selection('fragmented-marriages', {
+      'extra': ['008', '*', '09', ''],
       'mariage': [
         '63×81',
         '12',
@@ -1408,25 +1563,29 @@ void main() {
         '09',
         '18 x',
         '20',
+        '06',
+        '*',
+        '00',
         '45',
         '60'
       ],
     });
     await tester.pumpWidget(_app(_member(prediction: prediction)));
     await tester.pumpAndSettle();
+    expect(_publishedValue('008 * 09'), findsOneWidget);
     final card = find.byKey(const ValueKey('vip-prediction-mariage'));
     final firstTerms = <Rect>[];
     final secondTerms = <Rect>[];
     final signs = <Rect>[];
     final type =
         FlutterFlowTheme.of(tester.element(card)).designToken.vip.typography;
-    const published = ['63×81', '12 x 34', '07 × 09', '18 x 20'];
+    const published = ['63×81', '12 x 34', '07 × 09', '18 x 20', '06 * 00'];
     for (final (i, raw) in published.indexed) {
       final pair = find.descendant(
           of: card, matching: find.byKey(ValueKey('vip-marriage-pair-$i')));
       expect(tester.widget<Semantics>(pair).properties.label, raw);
       expect(find.bySemanticsLabel(RegExp(RegExp.escape(raw))), findsOneWidget);
-      final fields = RegExp(r'^(\d+)\s*([x×])\s*(\d+)$').firstMatch(raw)!;
+      final fields = RegExp(r'^(\d+)\s*([*x×])\s*(\d+)$').firstMatch(raw)!;
       final terms = [
         for (var part = 1; part <= 3; part++)
           find.descendant(of: pair, matching: find.text(fields[part]!)),
@@ -1441,7 +1600,7 @@ void main() {
       expect(
           tester.widget<Text>(terms[2]).style!.fontWeight, numeric.fontWeight);
       expect(tester.widget<Text>(terms[1]).style!.fontWeight,
-          type.pairSeparator(numeric).fontWeight);
+          type.posterSign(numeric, fields[2]!).fontWeight);
       firstTerms.add(first);
       secondTerms.add(second);
       signs.add(sign);
@@ -1731,6 +1890,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+      'published percentages keep their own value and space inside the ring',
+      (tester) async {
+    _setViewport(tester, const Size(320, 700), Brightness.light);
+    for (final scale in [1.0, 2.0]) {
+      for (final percent in [0, 95, 100, 110]) {
+        final prediction = PredictionRecord.getDocumentFromData({
+          'pourcentage': percent,
+          'periode': 'midi',
+        }, MemoryReference('prediction/dial'));
+        // The navigation shell retains its initial page until it is replaced.
+        await tester.pumpWidget(KeyedSubtree(
+            key: ValueKey((percent, scale)),
+            child: _app(_member(prediction: prediction), textScale: scale)));
+        await tester.pumpAndSettle();
+        final ring = find.byKey(const ValueKey('vip-percentage-ring'));
+        final number = find.text('$percent%');
+        expect(number, findsOneWidget);
+        if (percent <= 100) {
+          expect(tester.widget<CircularProgressIndicator>(ring).value,
+              percent / 100);
+          expect(
+              tester
+                  .getRect(ring)
+                  .deflate(5)
+                  .contains(tester.getRect(number).centerRight),
+              isTrue);
+        } else {
+          expect(ring, findsNothing);
+        }
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
   testWidgets('prediction with no numbers omits probability when absent',
       (tester) async {
     _setViewport(tester, const Size(320, 568), Brightness.dark);
@@ -1743,6 +1937,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('—'), findsNWidgets(7));
     expect(find.text('0%'), findsNothing);
+    expect(find.byKey(const ValueKey('vip-percentage-ring')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

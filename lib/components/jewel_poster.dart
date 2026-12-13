@@ -1,4 +1,4 @@
-import 'dart:math' show max, min;
+import 'dart:math' show min;
 import 'dart:ui' as ui show Gradient, TextDirection;
 
 import 'package:flutter/material.dart';
@@ -30,28 +30,25 @@ class JewelPosterFrame extends StatelessWidget {
   }
 }
 
-/// Paints the satin name ribbon behind content sized by the caller.
-class JewelPosterRibbon extends StatelessWidget {
-  const JewelPosterRibbon(
-      {super.key, required this.jewel, required this.child});
-  final FFVipJewel jewel;
+/// A fine gold rule shares the width of the category name.
+class JewelPosterCaption extends StatelessWidget {
+  const JewelPosterCaption({super.key, required this.child});
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final tokens = FlutterFlowTheme.of(context).designToken;
     return CustomPaint(
-      painter: _TitleRibbon(
-        face: tokens.vip.titleRibbon(jewel),
-        trim: tokens.vip.gold,
-        bevel: tokens.spacing.sm + tokens.spacing.xs,
+      painter: _CaptionRule(tokens.vip.goldLight),
+      child: Padding(
+        padding:
+            EdgeInsets.only(top: tokens.spacing.sm, bottom: tokens.spacing.xs),
+        child: child,
       ),
-      child: child,
     );
   }
 }
 
-// Three rounded corners and one cut shoulder recall the bevel on the name ribbon.
 class _PosterFrame extends ShapeBorder {
   const _PosterFrame(
       {required this.radius, required this.bevel, required this.rim});
@@ -105,32 +102,36 @@ class _PosterFrame extends ShapeBorder {
       _PosterFrame(radius: radius * t, bevel: bevel * t, rim: rim);
 }
 
-class _TitleRibbon extends CustomPainter {
-  const _TitleRibbon(
-      {required this.face, required this.trim, required this.bevel});
-  final Gradient face;
-  final Gradient trim;
-  final double bevel;
+class _CaptionRule extends CustomPainter {
+  const _CaptionRule(this.foil);
+  final Color foil;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final bounds = Offset.zero & size;
-    // The bevel stays narrow when a translated title wraps onto several lines.
-    Path ribbon(double right, double bottom) => Path()
-      ..moveTo(0, 0)
-      ..lineTo(right, 0)
-      ..lineTo(max(0.0, right - bevel), bottom)
-      ..lineTo(0, bottom)
-      ..close();
-    final paint = Paint()..shader = trim.createShader(bounds);
-    canvas.drawPath(ribbon(size.width, size.height), paint);
-    paint.shader = face.createShader(bounds);
-    canvas.drawPath(ribbon(size.width - 2.5, size.height - 1), paint);
+    if (size.width < 10) return;
+    final center = size.width / 2;
+    final paint = Paint()..color = foil;
+    canvas.drawPath(
+        Path()
+          ..moveTo(center - 3, 0)
+          ..lineTo(center, -2)
+          ..lineTo(center + 3, 0)
+          ..lineTo(center, 2)
+          ..close(),
+        paint);
+    paint
+      ..strokeWidth = .7
+      ..shader = ui.Gradient.linear(
+          Offset.zero,
+          Offset(size.width, 0),
+          [foil.withValues(alpha: .1), foil, foil.withValues(alpha: .1)],
+          const [0, .5, 1]);
+    canvas.drawLine(Offset.zero, Offset(center - 5, 0), paint);
+    canvas.drawLine(Offset(center + 5, 0), Offset(size.width, 0), paint);
   }
 
   @override
-  bool shouldRepaint(_TitleRibbon old) =>
-      face != old.face || trim != old.trim || bevel != old.bevel;
+  bool shouldRepaint(_CaptionRule old) => foil != old.foil;
 }
 
 /// A small fan of engraved lines fades out before reaching the still life.
@@ -168,4 +169,113 @@ class JewelPosterEngraving extends CustomPainter {
 
   @override
   bool shouldRepaint(JewelPosterEngraving old) => foil != old.foil;
+}
+
+/// The narrow foil edge is drawn above the illustration. The engraving
+/// stays behind it, like the curved lines on the member medal.
+class JewelPredictionFrame extends StatelessWidget {
+  const JewelPredictionFrame(
+      {super.key, required this.jewel, required this.child});
+  final FFVipJewel jewel;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = FlutterFlowTheme.of(context).designToken;
+    final radius = BorderRadius.circular(tokens.radius.md);
+    return ClipRRect(
+      borderRadius: radius,
+      child: DecoratedBox(
+        decoration: BoxDecoration(gradient: tokens.vip.posterVelvet(jewel)),
+        child: CustomPaint(
+          painter: _JewelLight(jewel.light, tokens.vip.champagne),
+          foregroundPainter:
+              _FoilEdge(tokens.vip.predictionEdge(jewel), radius),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _FoilEdge extends CustomPainter {
+  const _FoilEdge(this.edge, this.radius);
+  final Gradient edge;
+  final BorderRadius radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final area = Offset.zero & size;
+    final rim = radius.toRRect(area);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..shader = edge.createShader(area)
+      ..strokeWidth = 1;
+    canvas.drawRRect(rim.deflate(.5), paint);
+    // Catch just the two opposing corners of the inner bevel.
+    final cut = size.shortestSide * .3;
+    canvas.save();
+    canvas.clipPath(Path()
+      ..addRect(Rect.fromLTWH(size.width - cut, 0, cut, cut))
+      ..addRect(Rect.fromLTWH(0, size.height - cut, cut, cut)));
+    canvas.drawRRect(rim.deflate(3.5), paint..strokeWidth = .45);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_FoilEdge old) => edge != old.edge || radius != old.radius;
+}
+
+class _JewelLight extends CustomPainter {
+  const _JewelLight(this.light, this.gold);
+  final Color light;
+  final Color gold;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width, size.height * .94);
+    final radius = min(size.width, size.height);
+    final paint = Paint()
+      ..shader = ui.Gradient.radial(center, radius, [
+        light.withValues(alpha: .52),
+        light.withValues(alpha: .21),
+        light.withValues(alpha: 0),
+      ], const [
+        0,
+        .47,
+        1
+      ]);
+    canvas.drawCircle(center, radius, paint);
+    final lines = Path();
+    final width = size.width, height = size.height;
+    for (var i = 0; i < 10; i++) {
+      final f = i / 9;
+      lines.moveTo(width * (.32 - f * .21), height);
+      lines.cubicTo(
+          width * .62,
+          height * (1.05 - f * .12),
+          width * (.88 + f * .05),
+          height * (.68 + f * .12),
+          width,
+          height * (.07 + f * .42));
+    }
+    paint
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .52
+      ..shader = ui.Gradient.linear(Offset(0, height), Offset(width, 0), [
+        light.withValues(alpha: 0),
+        light.withValues(alpha: .26),
+        gold.withValues(alpha: .36),
+        gold.withValues(alpha: 0)
+      ], const [
+        0,
+        .53,
+        .8,
+        1
+      ]);
+    canvas.drawPath(lines, paint);
+  }
+
+  @override
+  bool shouldRepaint(_JewelLight old) => light != old.light || gold != old.gold;
 }

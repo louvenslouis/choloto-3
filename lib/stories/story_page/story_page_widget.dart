@@ -1,4 +1,5 @@
 import '/autres/bingo/bingo/bingo_ball_backdrop.dart';
+import '/autres/bingo/bingo/bingo_dialog.dart' show bingoStatusDuration;
 import '/autres/bingo/bingo/bingo_shareable_story.dart';
 import '/autres/bingo/bingo/bingo_status_pages.dart';
 import '/autres/bingo/bingo/bingo_screen_confetti.dart';
@@ -80,8 +81,6 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
     _model.pageViewController ??= PageController(initialPage: initialPage);
 
     final visibleIndex = min(_visibleIndex ?? initialPage, statuses.length - 1);
-    final visibleStory =
-        visibleIndex < 0 ? null : stories[statuses[visibleIndex].publication];
     final pages = ColoredBox(
       color: FlutterFlowTheme.of(context).primaryBackground,
       child: Stack(
@@ -169,11 +168,7 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
     return SizedBox(
       width: double.infinity,
       height: MediaQuery.sizeOf(context).height,
-      child: BingoScreenConfetti(
-          storyId: resultsByBingo.containsKey(visibleStory?.bingo?.path)
-              ? (visibleStory!.bingo, visibleIndex)
-              : null,
-          child: pages),
+      child: pages,
     );
   }
 
@@ -266,15 +261,11 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
                   if (next < 0 || next >= storyCount) return;
                   _goToPage(next);
                 },
-                child: Stack(fit: StackFit.expand, children: [
-                  const BingoStoryBackdrop(),
-                  BingoShareableStory(
-                    key: Key('story_bingo_${index}_of_$storyCount'),
-                    result: result,
-                    navigationBehind: true,
-                    active: active,
-                  ),
-                ]),
+                child: _MixedBingoStory(
+                  storyId: active ? (story.bingo, index) : null,
+                  shareKey: Key('story_bingo_${index}_of_$storyCount'),
+                  result: result,
+                ),
               ));
     }
     if (story.hasYoutubeLinks()) {
@@ -326,6 +317,84 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
 
     return const _UnavailableStory();
   }
+}
+
+/// The mixed reader has no automatic progress bar. Only the current Bingo
+/// page needs a clock, and its loop must never advance the page itself.
+class _MixedBingoStory extends StatefulWidget {
+  const _MixedBingoStory(
+      {required this.storyId, required this.shareKey, required this.result});
+  final Object? storyId;
+  final Key shareKey;
+  final DataStackStruct? result;
+
+  @override
+  State<_MixedBingoStory> createState() => _MixedBingoStoryState();
+}
+
+class _MixedBingoStoryState extends State<_MixedBingoStory>
+    with SingleTickerProviderStateMixin {
+  late final _clock =
+      AnimationController(vsync: this, duration: bingoStatusDuration);
+  bool _sharing = false;
+
+  void _syncLight() {
+    final enabled = widget.storyId != null &&
+        !_sharing &&
+        TickerMode.valuesOf(context).enabled &&
+        ModalRoute.isCurrentOf(context) != false &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        !MediaQuery.accessibleNavigationOf(context);
+    if (enabled == _clock.isAnimating) return;
+    if (enabled) {
+      _clock.repeat();
+    } else {
+      _clock.stop();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncLight();
+  }
+
+  @override
+  void didUpdateWidget(_MixedBingoStory old) {
+    super.didUpdateWidget(old);
+    if (widget.storyId != old.storyId) {
+      _sharing = false;
+      _syncLight();
+    }
+  }
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => BingoScreenConfetti(
+        storyId: widget.storyId,
+        child: BingoStoryBackdrop(
+            progress: widget.storyId == null ? null : _clock),
+        foregroundBuilder: (background) =>
+            Stack(fit: StackFit.expand, children: [
+          background,
+          BingoShareableStory(
+            fullBleed: true,
+            key: widget.shareKey,
+            result: widget.result,
+            navigationBehind: true,
+            active: widget.storyId != null,
+            onSharingChanged: (sharing) {
+              _sharing = sharing;
+              _syncLight();
+            },
+          ),
+        ]),
+      );
 }
 
 class _YouTubeStoryCard extends StatelessWidget {

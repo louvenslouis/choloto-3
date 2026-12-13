@@ -29,6 +29,7 @@ class StoryViewerShell extends StatefulWidget {
     required this.nextLabel,
     required this.closeLabel,
     this.publishedAt,
+    this.headerDetailColor,
     this.background,
     this.bottomOverlay,
     this.foregroundChild,
@@ -51,6 +52,7 @@ class StoryViewerShell extends StatefulWidget {
   final Widget? bottomOverlay;
   final Widget? foregroundChild;
   final DateTime? publishedAt;
+  final Color? headerDetailColor;
   final int storyCount;
   final int currentStoryIndex;
   final Animation<double> progressAnimation;
@@ -183,6 +185,7 @@ class _StoryViewerShellState extends State<StoryViewerShell> {
                   title: widget.title,
                   avatar: widget.avatar,
                   publishedAt: widget.publishedAt,
+                  detailColor: widget.headerDetailColor,
                 ),
               if (widget.showClose)
                 _StoryViewerCloseButton(
@@ -196,6 +199,7 @@ class _StoryViewerShellState extends State<StoryViewerShell> {
                   storyCount: widget.storyCount,
                   currentStoryIndex: widget.currentStoryIndex,
                   progressAnimation: widget.progressAnimation,
+                  trackColor: widget.headerDetailColor,
                 ),
             ],
           ),
@@ -231,12 +235,14 @@ class _StoryViewerHeader extends StatelessWidget {
     required this.title,
     required this.avatar,
     required this.publishedAt,
+    required this.detailColor,
   });
 
   final String keyPrefix;
   final String title;
   final Widget avatar;
   final DateTime? publishedAt;
+  final Color? detailColor;
 
   @override
   Widget build(BuildContext context) {
@@ -284,7 +290,7 @@ class _StoryViewerHeader extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.labelMedium.copyWith(
-                          color: theme.secondaryText,
+                          color: detailColor ?? theme.secondaryText,
                         ),
                       ),
                   ],
@@ -339,6 +345,7 @@ class _StoryViewerCloseButton extends StatelessWidget {
 
 class _StoryViewerProgress extends StatelessWidget {
   const _StoryViewerProgress({
+    required this.trackColor,
     required this.keyPrefix,
     required this.storyCount,
     required this.currentStoryIndex,
@@ -346,6 +353,7 @@ class _StoryViewerProgress extends StatelessWidget {
   });
 
   final String keyPrefix;
+  final Color? trackColor;
   final int storyCount;
   final int currentStoryIndex;
   final Animation<double> progressAnimation;
@@ -390,7 +398,8 @@ class _StoryViewerProgress extends StatelessWidget {
                           key: ValueKey(
                               '$keyPrefix-story-progress-track-$index'),
                           height: 3.0,
-                          color: theme.secondaryText.withValues(alpha: 0.35),
+                          color: (trackColor ?? theme.secondaryText)
+                              .withValues(alpha: 0.35),
                           alignment: AlignmentDirectional.centerStart,
                           child: index == currentStoryIndex
                               ? AnimatedBuilder(
