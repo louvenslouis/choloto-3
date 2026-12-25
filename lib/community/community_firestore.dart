@@ -22,6 +22,14 @@ class _CommunityDocument {
   DateTime get expiry => created.add(const Duration(days: 1));
   bool get expired => !now().isBefore(expiry);
   bool get active => exists && data['removed'] == false && !expired;
+  CommunityMedia? get media => switch (data['media']) {
+        'image' => CommunityMedia.image,
+        'voice' => CommunityMedia.voice,
+        _ => null,
+      };
+  String get caption => media != null && data['text'] == data['mediaFallback']
+      ? ''
+      : data['text'] as String;
   CommunityComment get comment => CommunityComment(
       id: id, text: data['text'] as String, createdAt: created);
 }
@@ -239,7 +247,9 @@ class _CommunityDb {
       if (!body.exists || doc.expired) return null;
       return CommunityPost(
           id: doc.id,
-          text: body.data['text'] as String,
+          text: body.caption,
+          media: body.media,
+          durationMs: int.tryParse(body.data['durationMs']?.toString() ?? ''),
           createdAt: doc.created,
           expiresAt: doc.expiry,
           likeCount: values[2] as int,

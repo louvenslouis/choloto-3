@@ -275,7 +275,6 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
             child: Builder(
                 builder: (anchor) => BingoStoryAction(
                       key: const ValueKey('bingo-story-share'),
-                      icon: Icons.ios_share_rounded,
                       label: FFLocalizations.of(context)
                           .getText('croix_share_image'),
                       onPressed: () => _share(anchor),

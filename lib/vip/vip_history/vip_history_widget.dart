@@ -1,6 +1,8 @@
 import '/components/vip_membership_medal.dart';
 import '/components/page_header_app_bar.dart';
 import '/components/vip_prediction_header.dart';
+import '/components/vip_audio_bar.dart';
+import '/vip/vip_audio.dart';
 import '/auth/firebase_auth/auth_util.dart';
 import '/backend/backend.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
@@ -337,105 +339,136 @@ class _VipPredictionDisplay extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        VipPredictionHeader(
-          label: '${FFLocalizations.of(context).getText('vipproblb')}: '
-              '${_formatVipFullDate(context, prediction.date!)} '
-              '${prediction.periode}',
-          percentage:
-              prediction.hasPourcentage() ? '${prediction.pourcentage}%' : null,
-        ),
-        GridView(
-          padding: EdgeInsets.zero,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: 0.0,
-            mainAxisSpacing: 0.0,
-            childAspectRatio: 1.0,
-          ),
-          primary: false,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          children: [
-            UniversalVIPWidget(
-              key: ValueKey('${prediction.reference.path}-favori'),
-              name: prediction.favori.name,
-              autre: '',
-              chiffre: prediction.favori.boul,
-              ref: prediction.reference,
-              icon: Icon(
-                Icons.star,
-                color: theme.primary,
-                size: 20.0,
-              ),
+    return withVipAudio(
+        prediction,
+        (audio) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                VipPredictionHeader(
+                  label: '${FFLocalizations.of(context).getText('vipproblb')}: '
+                      '${_formatVipFullDate(context, prediction.date!)} '
+                      '${prediction.periode}',
+                  percentage: prediction.hasPourcentage()
+                      ? '${prediction.pourcentage}%'
+                      : null,
+                ),
+                if (audio != null) ...[
+                  SizedBox(height: theme.designToken.spacing.sm),
+                  VipAudioBar(audio),
+                  SizedBox(height: theme.designToken.spacing.sm)
+                ],
+                GridView(
+                  padding: EdgeInsets.zero,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 0.0,
+                    mainAxisSpacing: 0.0,
+                    childAspectRatio: 1.0,
+                  ),
+                  primary: false,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    vipAudioHighlight(
+                        audio,
+                        'favori',
+                        UniversalVIPWidget(
+                          key: ValueKey('${prediction.reference.path}-favori'),
+                          name: prediction.favori.name,
+                          autre: '',
+                          chiffre: prediction.favori.boul,
+                          ref: prediction.reference,
+                          icon: Icon(
+                            Icons.star,
+                            color: theme.primary,
+                            size: 20.0,
+                          ),
+                        )),
+                    vipAudioHighlight(
+                        audio,
+                        'soutni',
+                        UniversalVIPWidget(
+                          key: ValueKey('${prediction.reference.path}-soutni'),
+                          name: prediction.soutni.name,
+                          chiffre: prediction.soutni.boul,
+                          ref: prediction.reference,
+                          icon: FaIcon(
+                            FontAwesomeIcons.peopleCarry,
+                            color: theme.primary,
+                            size: 20.0,
+                          ),
+                        )),
+                    vipAudioHighlight(
+                        audio,
+                        'boloto',
+                        VIPbolotoWidget(
+                          key: ValueKey('${prediction.reference.path}-boloto'),
+                          name: prediction.boloto.name,
+                          chiffre: prediction.boloto.boul,
+                          ref: prediction.reference,
+                        )),
+                    vipAudioHighlight(
+                        audio,
+                        'mariage',
+                        UniversalVIPWidget(
+                          key: ValueKey('${prediction.reference.path}-mariage'),
+                          name: prediction.mariage.name,
+                          chiffre: prediction.mariage.boul,
+                          ref: prediction.reference,
+                          icon: FaIcon(
+                            FontAwesomeIcons.link,
+                            color: theme.primary,
+                            size: 20.0,
+                          ),
+                        )),
+                    vipAudioHighlight(
+                        audio,
+                        'chif3',
+                        UniversalVIPWidget(
+                          key: ValueKey('${prediction.reference.path}-chif3'),
+                          name: prediction.chif3.name,
+                          chiffre: prediction.chif3.boul,
+                          ref: prediction.reference,
+                          icon: Icon(
+                            Icons.looks_3,
+                            color: theme.primary,
+                            size: 20.0,
+                          ),
+                        )),
+                    vipAudioHighlight(
+                        audio,
+                        'chif4',
+                        UniversalVIPWidget(
+                          key: ValueKey('${prediction.reference.path}-chif4'),
+                          name: prediction.chif4.name,
+                          chiffre: prediction.chif4.boul,
+                          ref: prediction.reference,
+                          icon: Icon(
+                            Icons.looks_4,
+                            color: theme.primary,
+                            size: 20.0,
+                          ),
+                        )),
+                    vipAudioHighlight(
+                        audio,
+                        'extra',
+                        UniversalVIPWidget(
+                          key: ValueKey('${prediction.reference.path}-extra'),
+                          name: prediction.extra.name,
+                          chiffre: prediction.extra.boul,
+                          ref: prediction.reference,
+                          icon: Icon(
+                            Icons.auto_awesome_rounded,
+                            color: theme.error,
+                            size: 20.0,
+                          ),
+                        )),
+                  ],
+                ),
+              ],
             ),
-            UniversalVIPWidget(
-              key: ValueKey('${prediction.reference.path}-soutni'),
-              name: prediction.soutni.name,
-              chiffre: prediction.soutni.boul,
-              ref: prediction.reference,
-              icon: FaIcon(
-                FontAwesomeIcons.peopleCarry,
-                color: theme.primary,
-                size: 20.0,
-              ),
-            ),
-            VIPbolotoWidget(
-              key: ValueKey('${prediction.reference.path}-boloto'),
-              name: prediction.boloto.name,
-              chiffre: prediction.boloto.boul,
-              ref: prediction.reference,
-            ),
-            UniversalVIPWidget(
-              key: ValueKey('${prediction.reference.path}-mariage'),
-              name: prediction.mariage.name,
-              chiffre: prediction.mariage.boul,
-              ref: prediction.reference,
-              icon: FaIcon(
-                FontAwesomeIcons.link,
-                color: theme.primary,
-                size: 20.0,
-              ),
-            ),
-            UniversalVIPWidget(
-              key: ValueKey('${prediction.reference.path}-chif3'),
-              name: prediction.chif3.name,
-              chiffre: prediction.chif3.boul,
-              ref: prediction.reference,
-              icon: Icon(
-                Icons.looks_3,
-                color: theme.primary,
-                size: 20.0,
-              ),
-            ),
-            UniversalVIPWidget(
-              key: ValueKey('${prediction.reference.path}-chif4'),
-              name: prediction.chif4.name,
-              chiffre: prediction.chif4.boul,
-              ref: prediction.reference,
-              icon: Icon(
-                Icons.looks_4,
-                color: theme.primary,
-                size: 20.0,
-              ),
-            ),
-            UniversalVIPWidget(
-              key: ValueKey('${prediction.reference.path}-extra'),
-              name: prediction.extra.name,
-              chiffre: prediction.extra.boul,
-              ref: prediction.reference,
-              icon: Icon(
-                Icons.auto_awesome_rounded,
-                color: theme.error,
-                size: 20.0,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
+        expires: currentUserDocument?.endSub,
+        userId: currentUserUid);
   }
 }
 

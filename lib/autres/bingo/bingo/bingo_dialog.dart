@@ -136,67 +136,63 @@ class BingoStatusFrame extends StatelessWidget {
             progress: progressAnimation,
           )
         : null;
-    return BingoScreenConfetti(
-        storyId: currentStoryIndex,
-        child: BingoStoryBackdrop(progress: progressAnimation),
-        foregroundBuilder: (background) => StoryViewerShell(
-              frameKey: const ValueKey('bingo-status-frame'),
-              keyPrefix: 'bingo',
-              background: background,
-              title: localized('bingo_story_label', 'Bingo'),
-              headerDetailColor: theme.designToken.home.mutedText,
-              avatar: Container(
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                      begin: Alignment.bottomLeft,
-                      end: Alignment.topRight,
-                      colors: theme.designToken.home.bluePrism),
-                  border: Border.all(
-                      color: theme.designToken.vip.goldLight, width: 1.5),
-                  shape: BoxShape.circle,
-                ),
-                child: const BingoBubbleBalls(),
-              ),
-              publishedAt: publishedAt,
-              storyCount: storyCount,
-              currentStoryIndex: currentStoryIndex,
-              progressAnimation: progressAnimation ??
-                  const AlwaysStoppedAnimation<double>(0.0),
-              navigationEnabled: navigationEnabled,
-              navigationAboveChild: true,
-              foregroundChild: shareable
-                  ? content.withLayout((poster, shareButton) => _BingoStoryBody(
-                        headerHeight: publishedAt != null
-                            ? max(
-                                kMinInteractiveDimension,
-                                MediaQuery.textScalerOf(context)
-                                    .scale(kMinInteractiveDimension))
-                            : onClose != null
-                                ? kMinInteractiveDimension
-                                : 0,
-                        hasCommentStack: commentPreviews.length > 1,
-                        footer: engagement(shareButton: shareButton)!,
-                        poster: poster,
-                      ))
-                  : null,
-              showHeader: publishedAt != null,
-              showClose: onClose != null,
-              onPreviousStory: onPreviousStory ?? () {},
-              onNextStory: onNextStory ?? () {},
-              onClose: onClose ?? () {},
-              onPause: onPause,
-              onResume: onResume,
-              previousLabel:
-                  localized('bingo_story_previous', 'Previous Bingo'),
-              nextLabel: localized('bingo_story_next', 'Next Bingo'),
-              closeLabel: localized('story_close', 'Close'),
-              bottomOverlay: shareable ? null : engagement(),
-              child: shareable
-                  ? const SizedBox.shrink()
-                  : present(child,
-                      key: const ValueKey('bingo-status-content-area')),
-            ));
+    final viewer = StoryViewerShell(
+      frameKey: const ValueKey('bingo-status-frame'),
+      keyPrefix: 'bingo',
+      background: BingoStoryBackdrop(progress: progressAnimation),
+      title: localized('bingo_story_label', 'Bingo'),
+      headerDetailColor: theme.designToken.home.mutedText,
+      avatar: Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+              begin: Alignment.bottomLeft,
+              end: Alignment.topRight,
+              colors: theme.designToken.home.bluePrism),
+          border:
+              Border.all(color: theme.designToken.vip.goldLight, width: 1.5),
+          shape: BoxShape.circle,
+        ),
+        child: const BingoBubbleBalls(),
+      ),
+      publishedAt: publishedAt,
+      storyCount: storyCount,
+      currentStoryIndex: currentStoryIndex,
+      progressAnimation:
+          progressAnimation ?? const AlwaysStoppedAnimation<double>(0.0),
+      navigationEnabled: navigationEnabled,
+      navigationAboveChild: true,
+      foregroundChild: shareable
+          ? content.withLayout((poster, shareButton) => _BingoStoryBody(
+                headerHeight: publishedAt != null
+                    ? max(
+                        kMinInteractiveDimension,
+                        MediaQuery.textScalerOf(context)
+                            .scale(kMinInteractiveDimension))
+                    : onClose != null
+                        ? kMinInteractiveDimension
+                        : 0,
+                hasCommentStack: commentPreviews.length > 1,
+                footer: engagement(shareButton: shareButton)!,
+                poster: poster,
+              ))
+          : null,
+      showHeader: publishedAt != null,
+      showClose: onClose != null,
+      onPreviousStory: onPreviousStory ?? () {},
+      onNextStory: onNextStory ?? () {},
+      onClose: onClose ?? () {},
+      onPause: onPause,
+      onResume: onResume,
+      previousLabel: localized('bingo_story_previous', 'Previous Bingo'),
+      nextLabel: localized('bingo_story_next', 'Next Bingo'),
+      closeLabel: localized('story_close', 'Close'),
+      bottomOverlay: shareable ? null : engagement(),
+      child: shareable
+          ? const SizedBox.shrink()
+          : present(child, key: const ValueKey('bingo-status-content-area')),
+    );
+    return BingoScreenConfetti(storyId: currentStoryIndex, child: viewer);
   }
 }
 

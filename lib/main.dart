@@ -448,8 +448,13 @@ class _NavBarPageState extends State<NavBarPage> {
               enabled: onHome,
               child: _tabPages.first ?? const SizedBox.shrink(),
             ),
-            for (final page in _tabPages.skip(1))
-              page ?? const SizedBox.shrink(),
+            for (final (index, page) in _tabPages.indexed.skip(1))
+              if (_tabNames[index] == 'VIP')
+                TickerMode(
+                    enabled: currentIndex == index,
+                    child: page ?? const SizedBox.shrink())
+              else
+                page ?? const SizedBox.shrink(),
           ],
         );
 

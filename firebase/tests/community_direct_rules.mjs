@@ -52,6 +52,17 @@ export async function checkCommunityDirect({
     403,
     "body and feed are atomic",
   );
+  const forged = post(owner.uid, "Bonjour");
+  forged[1].update.fields.media = str("voice");
+  forged[1].update.fields.mediaId = str("a".repeat(20));
+  check(await commit(forged, { token: owner.token }), 403,
+    "only the media service may attach a file");
+  const expiry = "communityMediaExpiry/" + "a".repeat(20);
+  for (const token of [undefined, owner.token, other.token]) {
+    check(await read(expiry, { token }), 403, "cleanup jobs are private");
+    check(await commit([write(expiry, { deleteAt: date(Date.now()) })], { token }),
+      403, "clients cannot schedule or postpone removal");
+  }
   check(
     await commit(post(owner.uid, "Bonjour"), { token: owner.token }),
     200,

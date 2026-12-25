@@ -269,8 +269,8 @@ expectStatus(
   'malformed bingo publication',
 );
 
-// Both choices contribute to the public total displayed by the Bingo button.
-async function expectReactionTotal(expected, token, bingo = 'public-bingo') {
+// Released clients and VIP count both choices. The story counts wins only.
+async function expectReactionTotal(expected, token, bingo = 'public-bingo', winsOnly = false) {
   const response = await fetch(`${documentsUrl}/bingo/${bingo}:runAggregationQuery`, {
     method: 'POST',
     headers: {
@@ -278,7 +278,12 @@ async function expectReactionTotal(expected, token, bingo = 'public-bingo') {
       ...(token ? {authorization: `Bearer ${token}`} : {}),
     },
     body: JSON.stringify({structuredAggregationQuery: {
-      structuredQuery: {from: [{collectionId: 'bingostats'}]},
+      structuredQuery: {
+        from: [{collectionId: 'bingostats'}],
+        ...(winsOnly ? {where: {fieldFilter: {
+          field: {fieldPath: 'gain'}, op: 'EQUAL', value: boolValue(true),
+        }}} : {}),
+      },
       aggregations: [{alias: 'total', count: {}}],
     }}),
   });
@@ -286,8 +291,12 @@ async function expectReactionTotal(expected, token, bingo = 'public-bingo') {
   assert.equal(response.status, 200, JSON.stringify(body));
   assert.equal(Number(body[0].result.aggregateFields.total.integerValue), expected);
 }
+const expectStoryWins = (expected, token, bingo) =>
+  expectReactionTotal(expected, token, bingo, true);
 await expectReactionTotal(0);
+await expectStoryWins(0);
 await expectReactionTotal(0, undefined, 'missing-bingo');
+await expectStoryWins(0, undefined, 'missing-bingo');
 
 // Released mobile clients can still create, update and remove their own vote.
 const votePath = 'bingo/public-bingo/bingostats/owner-vote';
@@ -311,6 +320,9 @@ expectStatus(
 await expectReactionTotal(1);
 await expectReactionTotal(1, owner.token);
 await expectReactionTotal(1, other.token);
+await expectStoryWins(1);
+await expectStoryWins(1, owner.token);
+await expectStoryWins(1, other.token);
 expectStatus(
   await firestoreRequest(votePath, {
     method: 'PATCH',
@@ -330,6 +342,7 @@ expectStatus(
   'owner bingo vote update',
 );
 await expectReactionTotal(1);
+await expectStoryWins(0);
 
 // Released clients keep their uid document path. New clients use a distinct
 // comment UUID for every submission so one owner can comment more than once.
@@ -969,7 +982,11 @@ expectStatus(await firestoreCommit(reactionWrites, {token: other.token}), 403, '
 expectStatus(await firestoreCommit(reactionWrites, {token: voter.token}), 200, 'anonymous owner reaction and counters');
 assert.equal(JSON.parse((await firestoreRequest(voterProfile, {token: voter.token})).body)
   .fields.userStats.mapValue.fields.bingoGain.integerValue, '1');
+await expectReactionTotal(2);
+await expectStoryWins(1);
+await expectStoryWins(1, voter.token);
 expectStatus(await firestoreRequest(guestVote, {method: 'DELETE', token: voter.token}), 200, 'remove guest test reaction');
+await expectStoryWins(0);
 
 // Older released clients can use the uid document path without storing a uid
 // field. Ownership remains tied to the authenticated path, so they cannot
@@ -1280,6 +1297,94 @@ expectStatus(
   200,
   'expired VIP authenticated prediction read',
 );
+
+// Audio is optional. Publishing and replacing a clip must be atomic, while
+// the old authenticated read of the parent continues to work without VIP.
+{
+  const path = 'prediction/vip-audio';
+  const clip = `${path}/vipAudio/voice`;
+  const name = referenceValue(path).referenceValue;
+  const clipName = referenceValue(clip).referenceValue;
+  const meta = (id) => mapValue({
+    id: stringValue(id), duration_ms: integerValue(84000), wave: stringValue('QUJD'),
+  });
+  const voice = (id) => ({
+    id: stringValue(id), path: stringValue(`vipAudio/vip-audio/${id}.mp3`),
+    cues: mapValue({favori: integerValue(0), soutni: integerValue(32000)}),
+  });
+  const publish = (id) => [
+    {update: {name, fields: {...predictionFields, vip_audio: meta(id)}},
+     updateTransforms: [{fieldPath: 'date', setToServerValue: 'REQUEST_TIME'}]},
+    {update: {name: clipName, fields: voice(id)}},
+  ];
+  const commit = (writes, actor = admin) => firestoreCommit(writes, {token: actor.token});
+  const read = (actor) => firestoreRequest(clip, {token: actor?.token});
+  expectStatus(await read(owner), 403, 'missing audio parent');
+  expectStatus(await commit(publish('first'), other), 403, 'foreign publication with audio');
+  expectStatus(await commit(publish('first').slice(0, 1)), 403, 'no audio marker without private metadata');
+  expectStatus(await commit(publish('first')), 200, 'publish prediction and audio together');
+  for (const limit of [1, 20]) {
+    const response = await fetch(`${documentsUrl}:runQuery`, {
+      method: 'POST', headers: {'content-type': 'application/json', authorization: `Bearer ${owner.token}`},
+      body: JSON.stringify({structuredQuery: {
+        from: [{collectionId: 'prediction'}],
+        orderBy: [{field: {fieldPath: 'date'}, direction: 'DESCENDING'}], limit,
+      }}),
+    });
+    assert.equal(response.status, 200);
+    const latest = (await response.json())[0].document;
+    assert.equal(latest.name, name);
+    assert.equal(latest.fields.vip_audio.mapValue.fields.id.stringValue, 'first');
+    assert.equal(latest.fields.bytes, undefined);
+    expectStatus(await read(owner), 200, 'VIP loads current clip on demand');
+  }
+  expectStatus(await read(admin), 200, 'publisher previews clip');
+  expectStatus(await read(), 403, 'signed out');
+  expectStatus(await read(other), 403, 'expired');
+  expectStatus(await read(legacy), 403, 'no subscription');
+  const oldVip = await createTestUser('uidless-vip');
+  expectStatus(await firestoreRequest(`user/${oldVip.uid}`, {token: oldVip.token}),
+    404, 'uid-less VIP initial profile read');
+  expectStatus(await firestoreRequest(`user/${oldVip.uid}`, {method: 'PATCH', token: oldVip.token,
+    fields: {device: stringValue('Android')}}), 200, 'uid-less profile created');
+  expectStatus(await firestoreRequest(`user/${oldVip.uid}`, {method: 'PATCH', token: admin.token,
+    fields: {end_sub: timestampValue('2099-12-31T23:59:59Z')}, updateMaskFields: ['end_sub']}),
+    200, 'publisher activates uid-less profile');
+  expectStatus(await read(oldVip), 200, 'active historical VIP');
+  expectStatus(await read(anonymousGuest), 403, 'anonymous guest without subscription');
+  const missing = await createTestUser('no-vip-profile');
+  expectStatus(await read(missing), 403, 'no profile');
+  expectStatus(await firestoreRequest(path, {token: other.token}), 200, 'legacy parent stays readable');
+  expectStatus(await firestoreRequest(`${path}/vipAudio`, {token: owner.token}), 403, 'no list');
+  expectStatus(await firestoreRequest(clip, {method: 'DELETE', token: owner.token}), 403, 'VIP cannot delete');
+  expectStatus(await commit(publish('second').slice(1)), 403, 'stale audio version');
+  expectStatus(await commit(publish('first').slice(1)), 403, 'replacement must have a new revision');
+  expectStatus(await commit(publish('second').slice(1), owner), 403, 'VIP cannot overwrite');
+  expectStatus(await commit(publish('../bad')), 403, 'reject unsafe object ids');
+  for (const change of [
+    {bytes: {bytesValue: 'AQIDBA=='}},
+    {path: stringValue('vipAudio/another/second.mp3')},
+    {path: stringValue('vipAudio/vip-audio/first.mp3')},
+    {path: stringValue('https://example.test/audio.mp3')},
+    {cues: mapValue({extra: integerValue(84000)})},
+  ]) {
+    const invalid = publish('second');
+    Object.assign(invalid[1].update.fields, change);
+    expectStatus(await commit(invalid), 403, 'invalid voice or timing');
+  }
+  expectStatus(await commit(publish('second')), 200, 'replace voice');
+  assert.equal(JSON.parse((await read(owner)).body).fields.id.stringValue, 'second');
+  expectStatus(await firestoreRequest(path, {method: 'PATCH', token: admin.token,
+    fields: {pourcentage: integerValue(77)}, updateMaskFields: ['pourcentage']}),
+    200, 'old dashboard update preserves attached clip');
+  expectStatus(await commit([{update: {name, fields: predictionFields}}, {delete: clipName}]),
+    200, 'detach and remove metadata');
+  expectStatus(await read(owner), 403, 'detached audio');
+  expectStatus(await commit(publish('third')), 200, 'add clip to an existing prediction');
+  expectStatus(await commit([{delete: name}, {delete: clipName}]), 200, 'delete both');
+  expectStatus(await read(owner), 403, 'deleted parent');
+  console.log('VIP audio publication, playback access, history and removal passed.');
+}
 
 // Public configuration stays readable but can no longer be injected anonymously.
 const settingsFields = {

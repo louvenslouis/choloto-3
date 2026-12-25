@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'bingo_reaction_service.dart';
 import 'bingo_story_action.dart';
 
-/// Shares the existing Bingo reactions and their total across VIP and stories.
+/// VIP shows the combined total. Stories show wins on the positive action only.
 class BingoReactionButton extends StatefulWidget {
   const BingoReactionButton({
     super.key,
@@ -43,7 +43,8 @@ class _BingoReactionButtonState extends State<BingoReactionButton> {
   @override
   void didUpdateWidget(BingoReactionButton oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.reference != widget.reference ||
+    if (oldWidget.inline != widget.inline ||
+        oldWidget.reference != widget.reference ||
         oldWidget.selectedReaction != widget.selectedReaction ||
         (!oldWidget.enabled && widget.enabled)) {
       _refreshCount();
@@ -51,13 +52,14 @@ class _BingoReactionButtonState extends State<BingoReactionButton> {
   }
 
   void _refreshCount() {
-    // The historical public subcollection contains one document per reaction.
-    // Aggregate on the server instead of downloading users' reaction records.
-    _count = widget.reference == null
-        ? Future.value(0)
-        : widget.reference!.collection('bingostats').count().get().then(
-              (snapshot) => snapshot.count ?? 0,
-            );
+    final votes = widget.reference?.collection('bingostats');
+    if (votes == null) {
+      _count = widget.inline ? null : Future.value(0);
+      return;
+    }
+    // Both historical auto-IDs and current UID votes store the same boolean.
+    final query = widget.inline ? votes.where('gain', isEqualTo: true) : votes;
+    _count = query.count().get().then((snapshot) => snapshot.count ?? 0);
   }
 
   @override
@@ -66,54 +68,46 @@ class _BingoReactionButtonState extends State<BingoReactionButton> {
     final tokens = theme.designToken;
     final strings = FFLocalizations.of(context);
     if (widget.inline) {
-      final actions = [
-        for (final reaction in BingoReaction.values)
-          BingoStoryAction(
-            key: ValueKey(reaction == BingoReaction.positive
-                ? 'bingo-story-like'
-                : 'bingo-story-dislike'),
-            selected: widget.selectedReaction == reaction,
-            label: strings.getText(reaction == BingoReaction.positive
-                ? 'bingo_won_short'
-                : 'bingo_missed_short'),
-            icon: reaction == BingoReaction.positive
-                ? Icons.emoji_events_rounded
-                : Icons.remove_circle_outline,
-            onPressed:
-                widget.enabled ? () => widget.onReaction(reaction) : null,
-          ),
-      ];
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (MediaQuery.textScalerOf(context).scale(15) > 22) ...[
-          actions.first,
-          SizedBox(height: tokens.spacing.sm),
-          actions.last
-        ] else
-          IntrinsicHeight(
-              child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                Expanded(child: actions.first),
-                SizedBox(width: tokens.spacing.sm),
-                Expanded(child: actions.last),
-              ])),
-        FutureBuilder<int>(
-            future: _count,
-            builder: (context, snapshot) {
-              final count = snapshot.data ?? 0;
-              if (count == 0 && !snapshot.hasError) {
-                return const SizedBox.shrink();
-              }
-              return Padding(
-                padding: EdgeInsets.only(top: tokens.spacing.xs),
-                child: Text(
-                    "${strings.getText('bingo_reactions')} · ${snapshot.hasError ? '—' : count}",
-                    textAlign: TextAlign.end,
-                    style: theme.labelSmall
-                        .copyWith(color: tokens.home.mutedText)),
-              );
-            }),
-      ]);
+      return FutureBuilder<int>(
+        key: ValueKey(widget.reference),
+        future: _count,
+        builder: (context, snapshot) {
+          final actions = [
+            for (final reaction in BingoReaction.values)
+              BingoStoryAction(
+                key: ValueKey(reaction == BingoReaction.positive
+                    ? 'bingo-story-like'
+                    : 'bingo-story-dislike'),
+                reaction: reaction,
+                selected: widget.selectedReaction == reaction,
+                winCount:
+                    reaction == BingoReaction.positive ? snapshot.data : null,
+                label: strings.getText(reaction == BingoReaction.positive
+                    ? 'bingo_won_short'
+                    : 'bingo_missed_short'),
+                onPressed:
+                    widget.enabled ? () => widget.onReaction(reaction) : null,
+              ),
+          ];
+          if (MediaQuery.textScalerOf(context).scale(15) > 22) {
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  actions.first,
+                  SizedBox(height: tokens.spacing.sm),
+                  actions.last,
+                ]);
+          }
+          return IntrinsicHeight(
+            child:
+                Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(child: actions.first),
+              SizedBox(width: tokens.spacing.sm),
+              Expanded(child: actions.last),
+            ]),
+          );
+        },
+      );
     }
     return PopupMenuButton<BingoReaction>(
       enabled: widget.enabled,

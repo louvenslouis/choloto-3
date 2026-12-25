@@ -20,6 +20,9 @@ class SupportAudio {
   final Uint8List bytes;
   final int durationMs;
 
+  factory SupportAudio.fromWav(Uint8List bytes) =>
+      SupportAudio(bytes, (bytes.length - 44) * 1000 ~/ 16000);
+
   Map<String, dynamic> toData() => {
         'base64': base64Encode(bytes),
         'mime_type': 'audio/wav',
@@ -63,7 +66,7 @@ class SupportAudio {
     wav.setRange(36, 40, ascii.encode('data'));
     header.setUint32(40, pcm.length, Endian.little);
     wav.setRange(44, wav.length, pcm);
-    return SupportAudio(wav, pcm.length * 1000 ~/ 16000);
+    return SupportAudio.fromWav(wav);
   }
 
   static bool _validWav(Uint8List bytes) {

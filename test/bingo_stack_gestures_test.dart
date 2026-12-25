@@ -717,7 +717,9 @@ void main() {
     ));
     await tester.pump();
     final share = find.byKey(const ValueKey('bingo-story-share')).hitTestable();
+    final effect = find.byKey(const ValueKey('bingo-screen-confetti'));
     expect(find.text('Actualité'), findsOneWidget);
+    expect(effect, findsNothing);
     expect(share, findsNothing);
     await tester.fling(find.byType(PageView), const Offset(-520, 0), 1100);
     await tester.pump();
@@ -729,6 +731,11 @@ void main() {
     expect(share, findsOneWidget);
     expect(find.text('00X96', findRichText: true), findsWidgets);
     expect(find.byType(CardSwiper), findsNothing);
+    expect(
+      tester.getRect(
+          find.descendant(of: effect, matching: find.byType(LottieBuilder))),
+      tester.getRect(find.byType(StoryPageWidget)),
+    );
     final firstPoster = tester.getRect(find.byType(BingoBallBackdrop));
     final clock = _lightClock(tester);
     final start = clock.value;
@@ -753,6 +760,7 @@ void main() {
     expect(share, findsNothing);
     expect(find.text('Actualité'), findsOneWidget);
     expect(_lights, findsNothing);
+    expect(effect, findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     expect(tester.takeException(), isNull);
   });
@@ -1252,7 +1260,18 @@ void main() {
           final frame =
               tester.getRect(find.byKey(const ValueKey('bingo-status-frame')));
           expect(tester.getRect(find.byType(BingoStoryBackdrop)), frame);
-          expect(tester.getRect(effect), frame);
+          // Measure the actual animation. Its IgnorePointer can fill the
+          // viewport even if the artwork is clipped to a short strip.
+          final confetti =
+              find.descendant(of: effect, matching: find.byType(LottieBuilder));
+          expect(tester.getRect(confetti), Offset.zero & viewport);
+          expect(tester.getRect(effect), Offset.zero & viewport);
+          expect(tester.widget<LottieBuilder>(confetti).fit, BoxFit.cover);
+          expect(
+              find.descendant(
+                  of: find.byKey(const ValueKey('bingo-status-frame')),
+                  matching: effect),
+              findsNothing);
           expect(
               find.descendant(
                   of: button,
@@ -1266,6 +1285,18 @@ void main() {
               find.descendant(
                   of: button, matching: find.byIcon(Icons.ios_share_rounded)),
               findsOneWidget);
+          // The share button has a single vertical gold gradient. The
+          // diagonal streaks belong to selected reactions only.
+          final gradients = tester
+              .widgetList<Ink>(
+                  find.descendant(of: button, matching: find.byType(Ink)))
+              .map((ink) => ink.decoration)
+              .whereType<BoxDecoration>()
+              .map((decoration) => decoration.gradient)
+              .whereType<LinearGradient>();
+          expect(gradients, hasLength(1));
+          expect(gradients.single.begin, Alignment.topCenter);
+          expect(gradients.single.end, Alignment.bottomCenter);
           final paper = tester.getRect(find.byType(BingoBallBackdrop).first);
           expect(paper.left, closeTo(frame.left, .01));
           expect(paper.right, closeTo(frame.right, .01));

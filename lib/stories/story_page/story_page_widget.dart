@@ -81,6 +81,9 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
     _model.pageViewController ??= PageController(initialPage: initialPage);
 
     final visibleIndex = min(_visibleIndex ?? initialPage, statuses.length - 1);
+    final visibleBingo = visibleIndex < 0
+        ? null
+        : stories[statuses[visibleIndex].publication].bingo;
     final pages = ColoredBox(
       color: FlutterFlowTheme.of(context).primaryBackground,
       child: Stack(
@@ -168,7 +171,13 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
     return SizedBox(
       width: double.infinity,
       height: MediaQuery.sizeOf(context).height,
-      child: pages,
+      child: BingoScreenConfetti(
+        storyId: visibleBingo != null &&
+                resultsByBingo.containsKey(visibleBingo.path)
+            ? (visibleBingo, visibleIndex)
+            : null,
+        child: pages,
+      ),
     );
   }
 
@@ -375,26 +384,20 @@ class _MixedBingoStoryState extends State<_MixedBingoStory>
   }
 
   @override
-  Widget build(BuildContext context) => BingoScreenConfetti(
-        storyId: widget.storyId,
-        child: BingoStoryBackdrop(
-            progress: widget.storyId == null ? null : _clock),
-        foregroundBuilder: (background) =>
-            Stack(fit: StackFit.expand, children: [
-          background,
-          BingoShareableStory(
-            fullBleed: true,
-            key: widget.shareKey,
-            result: widget.result,
-            navigationBehind: true,
-            active: widget.storyId != null,
-            onSharingChanged: (sharing) {
-              _sharing = sharing;
-              _syncLight();
-            },
-          ),
-        ]),
-      );
+  Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
+        BingoStoryBackdrop(progress: widget.storyId == null ? null : _clock),
+        BingoShareableStory(
+          fullBleed: true,
+          key: widget.shareKey,
+          result: widget.result,
+          navigationBehind: true,
+          active: widget.storyId != null,
+          onSharingChanged: (sharing) {
+            _sharing = sharing;
+            _syncLight();
+          },
+        ),
+      ]);
 }
 
 class _YouTubeStoryCard extends StatelessWidget {

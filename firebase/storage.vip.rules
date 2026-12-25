@@ -1,0 +1,41 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function publisher() {
+      return request.auth != null && (
+        (('admin' in request.auth.token) && request.auth.token.admin == true) ||
+        (('email' in request.auth.token) &&
+          request.auth.token.email == 'sanonmaeva064@gmail.com')
+      );
+    }
+
+    function activeVip() {
+      let profile = firestore.get(/databases/(default)/documents/user/$(request.auth.uid));
+      return profile != null && 'end_sub' in profile.data &&
+          profile.data.end_sub is timestamp && profile.data.end_sub >= request.time;
+    }
+
+    match /vipAudio/{predictionId}/{file} {
+      function validName() {
+        return predictionId.matches('^[a-zA-Z0-9_-]{1,128}$') &&
+            file.matches('^[a-zA-Z0-9_-]{1,64}[.]mp3$');
+      }
+
+      function attached() {
+        let parent = firestore.get(/databases/(default)/documents/prediction/$(predictionId));
+        return parent != null && 'vip_audio' in parent.data &&
+            parent.data.vip_audio.id + '.mp3' == file;
+      }
+
+      // At most two Firestore reads per request. No list or overwrite.
+      allow get: if validName() && request.auth != null &&
+          (publisher() || (activeVip() && attached()));
+      allow create: if resource == null && publisher() && validName() &&
+          request.resource.contentType == 'audio/mpeg' &&
+          request.resource.size > 0 && request.resource.size <= 950000;
+      // Failed uploads and replaced clips can be cleaned up safely.
+      allow delete: if publisher() && validName() &&
+          !attached();
+    }
+  }
+}

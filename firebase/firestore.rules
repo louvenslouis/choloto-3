@@ -94,7 +94,37 @@ service cloud.firestore {
           optionalList(data, 'numeros', 32);
     }
 
-    function validPrediction(data) {
+    function validVoiceInfo(info, predictionId) {
+      return info is map && info.keys().hasOnly(['id', 'duration_ms', 'wave']) &&
+          predictionId.matches('^[a-zA-Z0-9_-]{1,128}$') &&
+          info.id is string && info.id.matches('^[a-zA-Z0-9_-]{1,64}$') &&
+          info.duration_ms is int && info.duration_ms > 0 && info.duration_ms <= 180000 &&
+          info.wave is string && info.wave.size() > 0 && info.wave.size() <= 128 &&
+          getAfter(/databases/$(database)/documents/prediction/$(predictionId)/vipAudio/voice).data.id == info.id;
+    }
+
+    function validCue(cues, key, clipLength) {
+      return !(key in cues) ||
+          (cues[key] is int && cues[key] >= 0 && cues[key] < clipLength);
+    }
+
+    function validVoice(data, parent, predictionId) {
+      let clipLength = parent.vip_audio.duration_ms;
+      let cues = data.cues;
+      return parent.created_by == request.auth.uid &&
+          data.keys().hasOnly(['id', 'path', 'cues']) &&
+          data.id == parent.vip_audio.id &&
+          data.path == 'vipAudio/' + predictionId + '/' + data.id + '.mp3' &&
+          cues is map && cues.keys().hasOnly([
+            'favori', 'soutni', 'boloto', 'mariage', 'chif3', 'chif4', 'extra'
+          ]) &&
+          validCue(cues, 'favori', clipLength) && validCue(cues, 'soutni', clipLength) &&
+          validCue(cues, 'boloto', clipLength) && validCue(cues, 'mariage', clipLength) &&
+          validCue(cues, 'chif3', clipLength) && validCue(cues, 'chif4', clipLength) &&
+          validCue(cues, 'extra', clipLength);
+    }
+
+    function validPrediction(data, predictionId) {
       return data.keys().hasOnly([
             'date',
             'periode',
@@ -107,8 +137,10 @@ service cloud.firestore {
             'chif4',
             'favori',
             'soutni',
-            'extra'
+            'extra',
+            'vip_audio'
           ]) &&
+          (!('vip_audio' in data) || validVoiceInfo(data.vip_audio, predictionId)) &&
           optionalTimestamp(data, 'date') &&
           optionalString(data, 'periode', 64) &&
           optionalInt(data, 'pourcentage') &&
@@ -607,10 +639,25 @@ service cloud.firestore {
       // yet expose a normalized end_sub timestamp to rules.
       allow read: if signedIn();
       allow create: if isAdmin() && createsOwn('created_by') &&
-          validPrediction(request.resource.data);
+          validPrediction(request.resource.data, document);
       allow update: if isAdmin() && owns('created_by') && keepsOwner('created_by') &&
-          validPrediction(request.resource.data);
+          validPrediction(request.resource.data, document);
       allow delete: if isAdmin() && owns('created_by');
+    }
+
+    // Only the path and cues live here. The MP3 is a private Storage object.
+    match /prediction/{predictionId}/vipAudio/{clip} {
+      function parentPath() {
+        return /databases/$(database)/documents/prediction/$(predictionId);
+      }
+      allow get: if clip == 'voice' && hasActiveVipAccess() &&
+          get(parentPath()).data.vip_audio.id == resource.data.id;
+      allow create, update: if clip == 'voice' && isAdmin() &&
+          (resource == null || resource.data.id != request.resource.data.id) &&
+          validVoice(request.resource.data, getAfter(parentPath()).data, predictionId);
+      allow delete: if clip == 'voice' && isAdmin() &&
+          get(parentPath()).data.created_by == request.auth.uid &&
+          (!existsAfter(parentPath()) || !('vip_audio' in getAfter(parentPath()).data));
     }
 
     match /resultats/{document} {

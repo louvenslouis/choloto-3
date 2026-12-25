@@ -4,26 +4,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lottie/lottie.dart';
 
-import '/flutter_flow/flutter_flow_theme.dart';
 import '/services/interface_sounds.dart';
 import 'bingo_ball_backdrop.dart';
 import 'bingo_confetti_sound.dart'
     if (dart.library.js_interop) 'bingo_confetti_sound_web.dart';
 
-/// Keeps the gesture listener around the reader even when the burst is drawn
-/// between the backdrop and the result.
+/// Play over the entire reader, outside the portrait frame and the shared JPEG.
 class BingoScreenConfetti extends StatefulWidget {
   const BingoScreenConfetti({
     super.key,
     required this.storyId,
     required this.child,
-    this.foregroundBuilder,
   });
 
   /// A null ID marks a non-Bingo page in the mixed story reader.
   final Object? storyId;
   final Widget child;
-  final Widget Function(Widget background)? foregroundBuilder;
   // The three ribbons use keyed outlines. Runtime Lottie trim paths caused
   // recursive path measurement while painting these ribbons on the Web.
   static const _asset = 'assets/jsons/Confetti.json';
@@ -190,40 +186,6 @@ class _BingoScreenConfettiState extends State<BingoScreenConfetti>
   @override
   Widget build(BuildContext context) {
     final burst = _burst;
-    final spacing = FlutterFlowTheme.of(context).designToken.spacing;
-    final background = Stack(fit: StackFit.expand, children: [
-      widget.child,
-      if (_enabled)
-        IgnorePointer(
-          key: const ValueKey('bingo-screen-confetti'),
-          child: ExcludeSemantics(
-            child: SafeArea(
-              child: Padding(
-                padding:
-                    EdgeInsets.only(top: kMinInteractiveDimension + spacing.lg),
-                child: FractionallySizedBox(
-                  alignment: Alignment.topCenter,
-                  heightFactor: .45,
-                  child: ClipRect(
-                    child: Opacity(
-                      opacity: _showBurst ? 1 : 0,
-                      child: Lottie.asset(
-                        BingoScreenConfetti._asset,
-                        key: ValueKey(burst),
-                        controller: _animation,
-                        fit: BoxFit.cover,
-                        repeat: false,
-                        onLoaded: (composition) =>
-                            unawaited(_start(burst, composition)),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-    ]);
     return Listener(
       onPointerUp: (_) {
         if (_visible &&
@@ -233,7 +195,29 @@ class _BingoScreenConfettiState extends State<BingoScreenConfetti>
           unawaited(_impact());
         }
       },
-      child: widget.foregroundBuilder?.call(background) ?? background,
+      child: Stack(fit: StackFit.expand, children: [
+        widget.child,
+        if (_enabled)
+          IgnorePointer(
+            key: const ValueKey('bingo-screen-confetti'),
+            child: ExcludeSemantics(
+              child: ClipRect(
+                child: Opacity(
+                  opacity: _showBurst ? 1 : 0,
+                  child: Lottie.asset(
+                    BingoScreenConfetti._asset,
+                    key: ValueKey(burst),
+                    controller: _animation,
+                    fit: BoxFit.cover,
+                    repeat: false,
+                    onLoaded: (composition) =>
+                        unawaited(_start(burst, composition)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ]),
     );
   }
 }

@@ -13,6 +13,7 @@ import '/stories/story_viewer_shell.dart';
 import 'community_story_comments.dart';
 import 'community_story_composer.dart';
 import 'community_story_messages.dart';
+import 'community_story_media.dart';
 
 class CommunityStoryViewer extends StatefulWidget {
   const CommunityStoryViewer({
@@ -356,6 +357,7 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
             foregroundColor: theme.primary,
             child: const Icon(Icons.groups_rounded)),
         publishedAt: post?.createdAt,
+        headerDetailColor: tokens.home.mutedText,
         storyCount: math.min(segmentWindow, _posts.length - segmentStart),
         currentStoryIndex: _index - segmentStart,
         progressAnimation: const AlwaysStoppedAnimation(1),
@@ -412,18 +414,44 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
     final tokens = theme.designToken;
     final l = FFLocalizations.of(context);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Expanded(
-          child: Center(
-              child: SingleChildScrollView(
-        key: ValueKey(post.id),
-        padding: EdgeInsets.all(tokens.spacing.sm),
-        child: Text(post.text,
-            style: (post.text.length <= 90
-                    ? theme.headlineLarge
-                    : theme.titleLarge)
-                .copyWith(height: 1.35),
-            textAlign: TextAlign.center),
-      ))),
+      Expanded(child: LayoutBuilder(builder: (context, constraints) {
+        final media = post.media;
+        return Center(
+          child: SingleChildScrollView(
+            key: ValueKey(post.id),
+            padding: EdgeInsets.symmetric(vertical: tokens.spacing.sm),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (media != null)
+                CommunityStoryMedia(
+                  type: media,
+                  durationMs: post.durationMs,
+                  load: () => _service.loadMedia(post),
+                  maxImageHeight: math.max(
+                      kMinInteractiveDimension,
+                      constraints.maxHeight -
+                          tokens.spacing.md -
+                          (post.text.isEmpty ? 0 : tokens.spacing.xl * 2)),
+                ),
+              if (post.text.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                      tokens.spacing.sm,
+                      media == null ? 0 : tokens.spacing.md,
+                      tokens.spacing.sm,
+                      0),
+                  child: Text(post.text,
+                      style: (media != null
+                              ? theme.bodyLarge
+                              : post.text.length <= 90
+                                  ? theme.headlineLarge
+                                  : theme.titleLarge)
+                          .copyWith(height: 1.35),
+                      textAlign: TextAlign.center),
+                ),
+            ]),
+          ),
+        );
+      })),
       if (_loading)
         const LinearProgressIndicator()
       else if (_error != null)

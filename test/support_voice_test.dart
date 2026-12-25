@@ -320,6 +320,13 @@ void main() {
     expect(second.seeks, [Duration.zero]);
     expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
 
+    showDialog<void>(
+        context: tester.element(buttons.at(1)),
+        builder: (_) => const AlertDialog());
+    await tester.pumpAndSettle();
+    expect(second.pauses, 2);
+    expect(SupportAudioPlayer.active.value, isNull);
+
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
     expect(first.disposals, 1);

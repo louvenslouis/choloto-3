@@ -8,6 +8,7 @@ import 'package:choloto/app_state.dart';
 import 'package:choloto/accomplissements/vip_badge.dart';
 import 'package:choloto/accomplissements/member_vip_badge.dart';
 import 'package:choloto/components/vip_page_header.dart';
+import 'package:choloto/components/vip_audio_bar.dart';
 import 'package:choloto/auth/base_auth_user_provider.dart';
 import 'package:choloto/auth/firebase_auth/auth_util.dart'
     show currentUserDocument;
@@ -20,13 +21,14 @@ import 'package:choloto/components/vip_casino_card.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:choloto/vip/vip/vip_widget.dart';
+import 'package:choloto/vip/vip_history/vip_history_widget.dart';
 import 'package:choloto/vip/universal_v_i_p/universal_v_i_p_widget.dart';
 import 'package:choloto/vip/v_i_pboloto/v_i_pboloto_widget.dart';
 import 'package:choloto/main.dart';
 // Firestore's platform codec also encodes the receipt timestamps.
 // ignore: depend_on_referenced_packages
 import 'package:cloud_firestore_platform_interface/cloud_firestore_platform_interface.dart'
-    show FirebaseFirestoreHostApi;
+    show FirebaseFirestoreHostApi, DocumentReferenceRequest, Source;
 import 'package:firebase_core/firebase_core.dart';
 // ignore: depend_on_referenced_packages
 import 'package:firebase_core_platform_interface/test.dart';
@@ -601,6 +603,75 @@ void main() {
     expect(tester.widget<CachedNetworkImage>(image).imageUrl, photoUrl);
     final pixels = find.descendant(of: image, matching: find.byType(RawImage));
     expect(tester.widget<RawImage>(pixels).image!.isCloneOf(portrait), isTrue);
+  }
+
+  for (final language in ['fr', 'en', 'cr']) {
+    for (final brightness in Brightness.values) {
+      testWidgets('VIP voice placement and replacement $language $brightness',
+          (tester) async {
+        _setViewport(tester, const Size(320, 640), brightness);
+        final key = GlobalKey();
+        const wave = [
+          15,
+          48,
+          56,
+          125,
+          240,
+          137,
+          188,
+          90,
+          30,
+          8,
+          13,
+          32,
+          71,
+          98,
+          25,
+          12
+        ];
+        final prediction = PredictionRecord.getDocumentFromData({
+          ..._previewSelection.snapshotData,
+          'vip_audio': {
+            'id': 'soir',
+            'duration_ms': 84000,
+            'wave': base64Encode([...wave, ...wave, ...wave])
+          },
+        }, MemoryReference('prediction/voice-evening'));
+        for (final width in [320, 390, 1366]) {
+          tester.view.physicalSize =
+              Size(width.toDouble(), width == 320 ? 640 : 964);
+          await tester.pumpWidget(RepaintBoundary(
+              key: key,
+              child: _app(_member(prediction: prediction),
+                  language: language, textScale: width == 320 ? 2 : 1)));
+          await tester.pumpAndSettle();
+          final bar = find.byType(VipAudioBar);
+          final first = find.byKey(const ValueKey('vip-prediction-favorite'));
+          expect(
+              tester.getRect(bar).bottom, lessThan(tester.getRect(first).top));
+          expect(
+              find.text(
+                  {'fr': 'Écouter', 'en': 'Listen', 'cr': 'Koute'}[language]!),
+              findsOneWidget);
+          expect(find.text('1:24'), findsOneWidget);
+          if (exportDirectory.isNotEmpty &&
+              language == 'fr' &&
+              brightness == Brightness.dark) {
+            await _save(tester, key, 'vip-voice-$width');
+          }
+          final controller = tester.widget<VipAudioBar>(bar).audio;
+          controller.section.value = 'soutni';
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('vip-speaking-soutni')),
+              findsOneWidget);
+          controller.section.value = null;
+          expect(tester.takeException(), isNull);
+        }
+        await tester.pumpWidget(_app(_member(), language: language));
+        await tester.pumpAndSettle();
+        expect(find.byType(VipAudioBar), findsNothing);
+      });
+    }
   }
 
   testWidgets('cold VIP market columns follow the loaded font in place',
@@ -1886,7 +1957,66 @@ void main() {
         ]));
     expect(find.text('047'), findsOneWidget);
     expect(retry, findsNothing);
+    expect(find.byType(VipAudioBar), findsNothing);
+    final voiceEvent = codec.encodeSuccessEnvelope([
+      [
+        [
+          'prediction/recovered',
+          {
+            'date': now,
+            'periode': 'Soir',
+            'favori': {
+              'name': 'FAVORI',
+              'boul': ['047']
+            },
+            'vip_audio': {'id': 'v1', 'duration_ms': 84000, 'wave': 'QUJD'},
+          },
+          [false, false],
+        ],
+      ],
+      [],
+      [false, false],
+    ]);
+    final reads = <DocumentReferenceRequest>[];
+    messenger.setMockMessageHandler(
+      'dev.flutter.pigeon.cloud_firestore_platform_interface.FirebaseFirestoreHostApi.documentReferenceGet',
+      (message) async {
+        final args =
+            FirebaseFirestoreHostApi.codec.decodeMessage(message) as List;
+        reads.add(args.last as DocumentReferenceRequest);
+        return const StandardMessageCodec()
+            .encodeMessage(['permission-denied', 'denied', null]);
+      },
+    );
+    await broadcast(reconnected, voiceEvent);
+    expect(find.text('047'), findsOneWidget);
+    expect(find.text('Écouter'), findsOneWidget);
+    expect(reads, isEmpty);
+    await tester.tap(find.text('Écouter'));
+    await tester.pump();
+    await tester.pump();
+    expect(reads, hasLength(1));
+    expect(reads.single.path, 'prediction/recovered/vipAudio/voice');
+    expect(reads.single.source, Source.server);
+    expect(find.text('Réessayer'), findsOneWidget);
+    expect(find.text('047'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
+    final beforeHistory = subscriptions.toSet();
+    await tester.pumpWidget(_app(const VipHistoryWidget()));
+    await tester.pump();
+    final history = listeners.difference(beforeHistory);
+    expect(history, hasLength(1));
+    await broadcast(history, voiceEvent);
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(find.byType(VipAudioBar), findsOneWidget);
+    expect(find.text('1:24'), findsOneWidget);
+    expect(reads, hasLength(1));
+    await tester.tap(find.text('Écouter'));
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(reads, hasLength(2));
+    expect(reads.last.path, reads.first.path);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 20));
     expect(tester.takeException(), isNull);
   });
 

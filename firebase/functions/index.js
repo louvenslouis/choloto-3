@@ -65,3 +65,19 @@ const {createCommunityModeration} = require("./community_moderation");
 exports.communityModeration = functions.region("northamerica-northeast1")
   .runWith({memory: "256MB", timeoutSeconds: 540, maxInstances: 3})
   .https.onCall(createCommunityModeration({firestore: admin.firestore()}));
+
+const {createCommunityMedia} = require("./community_media");
+const communityMedia = createCommunityMedia({
+  firestore: admin.firestore(),
+  bucket: () => admin.storage().bucket(),
+  auth: admin.auth(),
+});
+exports.communityMedia = functions.region("northamerica-northeast1")
+  .runWith({timeoutSeconds: 60, maxInstances: 10})
+  .https.onRequest(communityMedia.http);
+exports.expireCommunityMedia = functions.region("northamerica-northeast1")
+  .runWith({timeoutSeconds: 240, maxInstances: 1})
+  .pubsub.schedule("* * * * *").onRun(communityMedia.sweep);
+exports.deleteCommunityMedia = functions.region("northamerica-northeast1")
+  .runWith({failurePolicy: true})
+  .firestore.document("communityFeed/{post}/body/post").onDelete(communityMedia.onDelete);

@@ -5,6 +5,8 @@ import '/backend/schema/prediction_record.dart';
 import '/backend/schema/structs/predictions_struct.dart';
 import '/components/jewel_poster.dart';
 import '/components/vip_motion.dart';
+import '/components/vip_audio_bar.dart';
+import '/vip/vip_audio.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/internationalization.dart' show kTranslationsMap;
@@ -76,7 +78,8 @@ List<(int, String)> _publishedValues(_Category category, List<String> slots) {
 }
 
 class VipPredictionPanel extends StatelessWidget {
-  const VipPredictionPanel({super.key, required this.prediction});
+  const VipPredictionPanel({super.key, required this.prediction, this.expires});
+  final DateTime? expires;
 
   final PredictionRecord prediction;
 
@@ -84,10 +87,12 @@ class VipPredictionPanel extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         // Track widths are measured during build, including before Inter loads.
         listenable: PaintingBinding.instance.systemFonts,
-        builder: (context, _) => _buildPanel(context),
+        builder: (context, _) => withVipAudio(
+            prediction, (audio) => _buildPanel(context, audio),
+            expires: expires),
       );
 
-  Widget _buildPanel(BuildContext context) {
+  Widget _buildPanel(BuildContext context, VipAudioController? audio) {
     final theme = FlutterFlowTheme.of(context);
     final tokens = theme.designToken;
     final spacing = tokens.spacing;
@@ -198,10 +203,12 @@ class VipPredictionPanel extends StatelessWidget {
             ])),
           ],
           SizedBox(height: gap),
+          if (audio != null) ...[VipAudioBar(audio), SizedBox(height: gap)],
           for (final (index, row) in rows.indexed) ...[
             if (index > 0) SizedBox(height: gap),
             _predictionRow(
               row,
+              audio: audio,
               width: constraints.maxWidth,
               gap: gap,
               titleStyle: titleStyle,
@@ -214,6 +221,7 @@ class VipPredictionPanel extends StatelessWidget {
 
   Widget _predictionRow(
     List<(PredictionsStruct, _Category)> row, {
+    required VipAudioController? audio,
     required double width,
     required double gap,
     required TextStyle titleStyle,
@@ -232,15 +240,28 @@ class VipPredictionPanel extends StatelessWidget {
         children: [
           for (final (column, entry) in row.indexed) ...[
             if (column > 0) SizedBox(width: gap),
-            _PredictionCard(
-              key: ValueKey('vip-prediction-${entry.$2.name}'),
-              group: entry.$1,
-              band: extraBand,
-              category: entry.$2,
-              width: cardWidth,
-              minimumHeight: minimumHeight,
-              titleStyle: titleStyle,
-            ),
+            vipAudioHighlight(
+                audio,
+                switch (entry.$2) {
+                  _Category.favorite => 'favori',
+                  _Category.threeDigits => 'chif3',
+                  _Category.fourDigits => 'chif4',
+                  _ => entry.$2.name,
+                },
+                _PredictionCard(
+                  key: ValueKey('vip-prediction-${entry.$2.name}'),
+                  group: entry.$1,
+                  band: extraBand,
+                  category: entry.$2,
+                  width: cardWidth,
+                  minimumHeight: minimumHeight,
+                  titleStyle: titleStyle,
+                ),
+                icon: cardWidth >= 165 &&
+                    entry.$1.boul.where((v) => v.trim().isNotEmpty).length <=
+                        2 &&
+                    (entry.$2 == _Category.favorite ||
+                        entry.$2 == _Category.soutni)),
           ],
         ],
       ),

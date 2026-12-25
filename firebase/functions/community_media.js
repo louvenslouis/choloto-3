@@ -1,0 +1,208 @@
+const {createHash} = require("node:crypto");
+const {Timestamp} = require("firebase-admin/firestore");
+const {lifetime} = require("./community_retention");
+
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+const postPattern = /^[a-f0-9]{64}$/;
+const types = {image: "image/jpeg", voice: "audio/wav"};
+
+// The app converts JPEG/PNG to a still JPEG without EXIF and records mono PCM.
+// Bound dimensions before exposing any file to the public viewer.
+function mediaType(bytes, type) {
+  if (!Buffer.isBuffer(bytes)) return null;
+  const n = bytes.length;
+  if (type === types.voice && n >= 60 && n <= 480044 && n % 2 === 0 &&
+      bytes.toString("latin1", 0, 4) === "RIFF" && bytes.readUInt32LE(4) === n - 8 &&
+      bytes.toString("latin1", 8, 16) === "WAVEfmt " && bytes.readUInt32LE(16) === 16 &&
+      bytes.readUInt16LE(20) === 1 && bytes.readUInt16LE(22) === 1 &&
+      bytes.readUInt32LE(24) === 8000 && bytes.readUInt32LE(28) === 16000 &&
+      bytes.readUInt16LE(32) === 2 && bytes.readUInt16LE(34) === 16 &&
+      bytes.toString("latin1", 36, 40) === "data" && bytes.readUInt32LE(40) === n - 44) {
+    return "voice";
+  }
+  if (type !== types.image || n < 32 || n > 600000 ||
+      bytes.readUInt16BE(0) !== 0xffd8 || bytes.readUInt16BE(n - 2) !== 0xffd9) return null;
+  let frame = false;
+  for (let i = 2; i + 4 < n && bytes[i] === 0xff;) {
+    const marker = bytes[i + 1];
+    const length = bytes.readUInt16BE(i + 2);
+    if (length < 2 || i + 2 + length >= n - 2) return null;
+    if (marker === 0xda) return frame && length >= 8 ? "image" : null;
+    if (marker === 0xc0 || marker === 0xc2) {
+      if (length < 11 || frame) return null;
+      const h = bytes.readUInt16BE(i + 5), w = bytes.readUInt16BE(i + 7);
+      if (!h || !w || h > 1600 || w > 1600) return null;
+      frame = true;
+    }
+    i += length + 2;
+  }
+  return null;
+}
+
+class MediaError extends Error {
+  constructor(status, code, suspendedUntil) {
+    super(code);
+    this.status = status;
+    this.suspendedUntil = suspendedUntil;
+  }
+}
+function unavailable() {
+  throw new MediaError(404, "not-found");
+}
+
+function createCommunityMedia({firestore: db, bucket, auth, clock = Date.now}) {
+  const jobs = db.collection("communityMediaExpiry");
+  const post = (id) => db.collection("communityFeed").doc(id);
+  const body = (id) => post(id).collection("body").doc("post");
+  function file(id, mediaId, media) {
+    if (!postPattern.test(id) || !/^[a-zA-Z0-9]{20}$/.test(mediaId) ||
+        !Object.hasOwn(types, media)) unavailable();
+    const extension = media === "image" ? "jpg" : "wav";
+    return bucket().file(`communityMedia/${id}/${mediaId}.${extension}`);
+  }
+
+  async function publish(req) {
+    const bearer = /^Bearer (\S+)$/.exec(req.get("Authorization") || "");
+    const user = bearer && await auth.verifyIdToken(bearer[1]).catch(() => null);
+    const provider = user?.firebase?.sign_in_provider;
+    if (!user?.uid || !provider || provider === "anonymous") throw new MediaError(401, "unauthenticated");
+    const requestId = req.get("X-Request-Id") || "";
+    const encoded = req.get("X-Community-Caption") || "";
+    const caption = Buffer.from(encoded, "base64").toString("utf8");
+    const text = caption.trim();
+    const bytes = req.rawBody;
+    const media = mediaType(bytes, req.get("Content-Type"));
+    if (!media || !/^[a-zA-Z0-9_-]{16,80}$/.test(requestId) ||
+        Buffer.from(caption).toString("base64") !== encoded || Array.from(text).length > 500) {
+      throw new MediaError(400, "invalid-argument");
+    }
+    const uid = user.uid;
+    const id = hash(JSON.stringify(["post", uid, requestId]));
+    const originalHash = hash(JSON.stringify([media, hash(bytes), text]));
+    const ban = db.collection("communityBans").doc(uid);
+    const receipt = db.collection("communityArchives").doc(hash("community-stats:" + id));
+    const job = jobs.doc();
+
+    // Each attempt gets its own private object. Record it BEFORE uploading so
+    // a crash, failed commit or losing concurrent retry always has a cleanup job.
+    const alreadyPublished = async (tx) => {
+      const [suspension, root, content, archive] = await tx.getAll(ban, post(id), body(id), receipt);
+      const until = suspension.get("until");
+      if (suspension.exists && (!(until instanceof Timestamp) || until.toMillis() > clock())) {
+        throw new MediaError(403, "permission-denied", until instanceof Timestamp ? until.toMillis() : undefined);
+      }
+      if (archive.exists) unavailable();
+      if (!root.exists && !content.exists) return false;
+      if (!root.exists || root.get("removed") !== false || !content.exists ||
+          root.get("createdAt").toMillis() + lifetime <= clock()) unavailable();
+      if (content.get("uid") !== uid || content.get("originalHash") !== originalHash) {
+        throw new MediaError(409, "invalid-argument");
+      }
+      return true;
+    };
+    if (await db.runTransaction(async (tx) => {
+      if (await alreadyPublished(tx)) return true;
+      tx.create(job, {id, media, deleteAt: Timestamp.fromMillis(clock() + 600000)});
+      return false;
+    })) return id;
+
+    await file(id, job.id, media).save(bytes, {
+      resumable: false,
+      metadata: {contentType: types[media], cacheControl: "private, no-store"},
+      preconditionOpts: {ifGenerationMatch: 0},
+    });
+
+    await db.runTransaction(async (tx) => {
+      if (await alreadyPublished(tx)) return;
+      const pending = await tx.get(job);
+      const now = clock();
+      if (!pending.exists || pending.get("deleteAt").toMillis() <= now) unavailable();
+      // Older clients only render text. A trailing space distinguishes the
+      // placeholder from a real, trimmed caption with the same words.
+      const language = req.get("Accept-Language");
+      const labels = media === "image" ? ["Photo", "Photo", "Foto"] : ["Note vocale", "Voice message", "Nòt vokal"];
+      const mediaFallback = labels[language === "cr" ? 2 : language === "en" ? 1 : 0] + " ";
+      tx.create(post(id), {removed: false, createdAt: Timestamp.fromMillis(now)});
+      tx.create(body(id), {
+        uid, originalHash, text: text || mediaFallback, mediaFallback, media, mediaId: job.id,
+        ...(media === "voice" && {durationMs: Math.floor((bytes.length - 44) / 16)}),
+      });
+      tx.update(job, {deleteAt: Timestamp.fromMillis(now + lifetime)});
+    });
+    return id;
+  }
+
+  async function read(id, res) {
+    if (typeof id !== "string" || !postPattern.test(id)) unavailable();
+    const [root, content] = await db.getAll(post(id), body(id));
+    if (!content.exists || root.get("removed") !== false) unavailable();
+    const expires = root.get("createdAt").toMillis() + lifetime;
+    if (clock() >= expires) unavailable();
+    const {media, mediaId} = content.data();
+    const [bytes] = await file(id, mediaId, media).download();
+    if (clock() >= expires) unavailable();
+    res.type(types[media]).send(bytes);
+  }
+
+  // Guests have the same 24-hour read window as the feed. No signed links,
+  // persistent download tokens, client-selected paths or public bucket rules.
+  async function http(req, res) {
+    res.set({
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Request-Id, X-Community-Caption, Accept-Language",
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    try {
+      if (req.method === "OPTIONS") return res.status(204).end();
+      if (req.method === "GET") return await read(req.query.id, res);
+      if (req.method === "POST") return res.json({id: await publish(req)});
+      return res.status(405).end();
+    } catch (error) {
+      if (error instanceof MediaError) {
+        return res.status(error.status).json({code: error.message, suspendedUntil: error.suspendedUntil});
+      }
+      if (error.code === 404) return res.status(404).json({code: "not-found"});
+      console.error("Community media operation failed", error.code || error.name);
+      return res.status(503).json({code: "unavailable"});
+    }
+  }
+
+  async function onDelete(snapshot) {
+    const {media, mediaId} = snapshot.data();
+    if (!mediaId) return;
+    const id = snapshot.ref.parent.parent.id;
+    await file(id, mediaId, media).delete({ignoreNotFound: true});
+    await jobs.doc(mediaId).delete();
+  }
+
+  async function purge(job) {
+    const {id, media} = job.data();
+    // Delete Storage first. A failure keeps the job available for the next run.
+    await file(id, job.id, media).delete({ignoreNotFound: true});
+    await db.runTransaction(async (tx) => {
+      const content = await tx.get(body(id));
+      // A discarded retry must never delete the winning post.
+      if (content.get("mediaId") === job.id) tx.delete(content.ref);
+      tx.delete(job.ref);
+    });
+  }
+
+  async function sweep() {
+    const due = jobs.where("deleteAt", "<=", Timestamp.fromMillis(clock())).orderBy("deleteAt");
+    let cursor;
+    let failures = 0;
+    for (let i = 0; i < 20; i++) {
+      const page = await (cursor ? due.startAfter(cursor) : due).limit(20).get();
+      const results = await Promise.allSettled(page.docs.map(purge));
+      failures += results.filter((r) => r.status === "rejected").length;
+      if (page.size < 20) break;
+      cursor = page.docs.at(-1);
+    }
+    if (failures) throw new Error(`Community media deletions to retry: ${failures}`);
+  }
+  return {http, sweep, onDelete};
+}
+
+module.exports = {createCommunityMedia, mediaType};

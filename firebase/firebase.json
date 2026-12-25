@@ -10,7 +10,7 @@
     }
   ],
   "storage": {
-    "rules": "storage.rules"
+    "rules": "storage.vip.rules"
   },
   "emulators": {
     "auth": {

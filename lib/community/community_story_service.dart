@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -11,6 +12,15 @@ import 'package:uuid/uuid.dart';
 
 part 'community_firestore.dart';
 
+enum CommunityMedia {
+  image('image/jpeg', 600000),
+  voice('audio/wav', 480044);
+
+  const CommunityMedia(this.mime, this.maxBytes);
+  final String mime;
+  final int maxBytes;
+}
+
 class CommunityPost {
   const CommunityPost({
     required this.id,
@@ -20,12 +30,16 @@ class CommunityPost {
     required this.likeCount,
     required this.commentCount,
     required this.liked,
+    this.media,
+    this.durationMs,
     this.isMine = false,
     DateTime Function() now = DateTime.now,
   }) : _now = now;
 
   final String id;
   final String text;
+  final CommunityMedia? media;
+  final int? durationMs;
   final DateTime createdAt;
   final DateTime expiresAt;
   final int likeCount;
@@ -121,10 +135,12 @@ class CommunityStoryService {
   CommunityStoryService({
     http.Client? client,
     Uri? endpoint,
+    Uri? mediaEndpoint,
     Future<String?> Function()? memberToken,
     CommunityGuestIdentity? guestIdentity,
   })  : _client = client ?? http.Client(),
         _endpoint = endpoint,
+        _mediaEndpoint = mediaEndpoint,
         _memberToken = memberToken ?? _currentToken,
         _guest = guestIdentity ?? CommunityGuestIdentity();
 
@@ -135,6 +151,12 @@ class CommunityStoryService {
 
   final http.Client _client;
   final Uri? _endpoint;
+  final Uri? _mediaEndpoint;
+  Uri get _mediaUrl =>
+      _mediaEndpoint ??
+      Uri.https(
+          'northamerica-northeast1-${Firebase.app().options.projectId}.cloudfunctions.net',
+          '/communityMedia');
   final Future<String?> Function() _memberToken;
   final CommunityGuestIdentity _guest;
 
@@ -165,9 +187,9 @@ class CommunityStoryService {
     return _CommunityDb(_client, endpoint, token, _guest);
   }
 
-  static String _text(String value, int max) {
+  static String _text(String value, int max, {bool optional = false}) {
     final text = value.trim();
-    if (text.isEmpty || text.runes.length > max) {
+    if ((!optional && text.isEmpty) || text.runes.length > max) {
       throw const CommunityStoryException('invalid-argument');
     }
     return text;
@@ -225,13 +247,85 @@ class CommunityStoryService {
     return db.requirePost(path);
   }
 
+  Future<CommunityPost> publishMedia(
+    String value, {
+    required CommunityMedia media,
+    required Uint8List bytes,
+    required String language,
+    required String requestId,
+  }) async {
+    final text = _text(value, maxPostLength, optional: true);
+    if (bytes.isEmpty || bytes.length > media.maxBytes) {
+      throw const CommunityStoryException('invalid-argument');
+    }
+    final db = await _session();
+    final uid = await db.writer();
+    final id = _digest(['post', uid, requestId]);
+    try {
+      final response = await _client
+          .post(_mediaUrl,
+              headers: {
+                'Authorization': 'Bearer ${db.token}',
+                'Content-Type': media.mime,
+                'Accept-Language': language,
+                'X-Request-Id': requestId,
+                if (text.isNotEmpty)
+                  'X-Community-Caption': base64Encode(utf8.encode(text)),
+              },
+              body: bytes)
+          .timeout(const Duration(seconds: 60));
+      final result = jsonDecode(response.body);
+      if (result is! Map) throw const FormatException();
+      if (response.statusCode != 200) {
+        final until = result['suspendedUntil'];
+        throw CommunityStoryException(
+            result['code'] as String? ?? 'unavailable',
+            suspendedUntil: until is int
+                ? DateTime.fromMillisecondsSinceEpoch(until)
+                : null);
+      }
+      if (result['id'] != id) throw const FormatException();
+    } on TimeoutException {
+      throw const CommunityStoryException('unavailable');
+    } on http.ClientException {
+      throw const CommunityStoryException('unavailable');
+    } on FormatException {
+      throw const CommunityStoryException('unavailable');
+    }
+    return db.requirePost(db.root(id));
+  }
+
+  Future<Uint8List> loadMedia(CommunityPost post) async {
+    final type = post.media;
+    if (type == null || post.isExpired) {
+      throw const CommunityStoryException('not-found');
+    }
+    final url = _mediaUrl.replace(queryParameters: {'id': post.id});
+    final response =
+        await _client.get(url).timeout(const Duration(seconds: 30));
+    if (response.statusCode == 404 || post.isExpired) {
+      throw const CommunityStoryException('not-found');
+    }
+    if (response.statusCode != 200 ||
+        response.headers['content-type']?.split(';').first != type.mime ||
+        response.bodyBytes.isEmpty ||
+        response.bodyBytes.length > type.maxBytes) {
+      throw const CommunityStoryException('unavailable');
+    }
+    return response.bodyBytes;
+  }
+
   Future<CommunityPost> edit(CommunityPost original, String value) async {
-    final text = _text(value, maxPostLength);
+    final caption =
+        _text(value, maxPostLength, optional: original.media != null);
     final db = await _session();
     await db.writer();
     final path = db.root(original.id);
     final body = await db.read('$path/body/post');
-    if (body.data['text'] != original.text && body.data['text'] != text) {
+    if (!body.exists) throw const CommunityStoryException('not-found');
+    final text = caption.isEmpty ? body.data['mediaFallback'] : caption;
+    if (text is! String ||
+        (body.caption != original.text && body.data['text'] != text)) {
       throw const CommunityStoryException('aborted');
     }
     try {

@@ -14,10 +14,14 @@ class SupportAudioPlayer extends StatefulWidget {
       {super.key,
       required this.load,
       this.onPrimary = false,
+      this.durationMs,
+      this.highlightPlay = false,
       this.playerFactory});
 
   final Future<SupportAudio> Function() load;
   final bool onPrimary;
+  final int? durationMs;
+  final bool highlightPlay;
   final AudioPlayer Function()? playerFactory;
 
   static final active = ValueNotifier<Object?>(null);
@@ -47,6 +51,21 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
 
   void _activeChanged() {
     if (SupportAudioPlayer.active.value != this) _pause();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) == false &&
+        SupportAudioPlayer.active.value == this) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            ModalRoute.isCurrentOf(context) == false &&
+            SupportAudioPlayer.active.value == this) {
+          SupportAudioPlayer.active.value = null;
+        }
+      });
+    }
   }
 
   void _pause() {
@@ -157,7 +176,8 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
     final theme = FlutterFlowTheme.of(context);
     final tokens = theme.designToken;
     final color = widget.onPrimary ? theme.onPrimary : theme.primaryText;
-    final duration = Duration(milliseconds: _audio?.durationMs ?? 0);
+    final duration =
+        Duration(milliseconds: _audio?.durationMs ?? widget.durationMs ?? 0);
     final label = supportText(
         context,
         _error
@@ -187,13 +207,14 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
                   label: label,
                   child: FlutterFlowIconButton(
                     key: const ValueKey('support-audio-play'),
+                    fillColor: widget.highlightPlay ? theme.primary : null,
                     buttonSize: 48,
                     borderRadius: tokens.radius.full,
                     icon: Icon(
                         _playing
                             ? Icons.pause_rounded
                             : Icons.play_arrow_rounded,
-                        color: color),
+                        color: widget.highlightPlay ? theme.onPrimary : color),
                     onPressed: _toggle,
                   ),
                 )),
@@ -210,10 +231,10 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
                       ? 0
                       : (_position.inMilliseconds / duration.inMilliseconds)
                           .clamp(0, 1),
-                  color: color,
+                  color: widget.highlightPlay ? theme.primary : color,
                   backgroundColor: color.withValues(alpha: .16),
                 ),
-                if (_audio != null)
+                if (duration > Duration.zero)
                   Text(
                       '${supportAudioTime(_position)} / ${supportAudioTime(duration)}',
                       style: theme.labelSmall.override(color: color)),

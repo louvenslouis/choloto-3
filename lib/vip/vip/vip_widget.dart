@@ -143,7 +143,7 @@ class _VipWidgetState extends State<VipWidget> {
         child: const DevenirVIPWidget(),
       );
     }
-    return _LatestPrediction(key: ValueKey(currentUserUid));
+    return _LatestPrediction(key: ValueKey(currentUserUid), expires: end!);
   }
 
   @override
@@ -320,7 +320,8 @@ class VipPageView extends StatelessWidget {
 }
 
 class _LatestPrediction extends StatefulWidget {
-  const _LatestPrediction({super.key});
+  const _LatestPrediction({super.key, required this.expires});
+  final DateTime expires;
 
   @override
   State<_LatestPrediction> createState() => _LatestPredictionState();
@@ -364,7 +365,8 @@ class _LatestPredictionState extends State<_LatestPrediction> {
             crText: 'Pa gen prediksyon disponib.',
           ));
         }
-        return VipPredictionPanel(prediction: prediction);
+        return VipPredictionPanel(
+            prediction: prediction, expires: widget.expires);
       },
     );
   }

@@ -1,6 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:choloto/community/community_story_service.dart';
+import 'package:choloto/payments/proof_image.dart';
+import 'package:choloto/support/support_audio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -15,9 +19,13 @@ void main() {
       final endpoint = Uri.parse(
         'http://127.0.0.1:$firestorePort/v1/projects/demo-choloto/databases/(default)/documents',
       );
+      final mediaEndpoint = Uri.parse(
+        'http://127.0.0.1:5001/demo-choloto/northamerica-northeast1/communityMedia',
+      );
       String? storage;
       CommunityStoryService guest() => CommunityStoryService(
             endpoint: endpoint,
+            mediaEndpoint: mediaEndpoint,
             memberToken: () async => null,
             guestIdentity: CommunityGuestIdentity(
               read: () async => storage,
@@ -39,6 +47,7 @@ void main() {
       expect(auth.statusCode, 200);
       final member = CommunityStoryService(
         endpoint: endpoint,
+        mediaEndpoint: mediaEndpoint,
         memberToken: () async => jsonDecode(auth.body)['idToken'] as String,
       );
 
@@ -97,6 +106,39 @@ void main() {
       expect(await visitor.get(status.id), isNull);
       expect((await member.list()).items.map((post) => post.id),
           isNot(contains(status.id)));
+
+      if (const bool.fromEnvironment('COMMUNITY_MEDIA_EMULATOR')) {
+        for (final type in CommunityMedia.values) {
+          final bytes = type == CommunityMedia.image
+              ? preparePaymentProof(
+                  await File('assets/images/Florida.png').readAsBytes())
+              : SupportAudio.fromPcm(Uint8List(480000)).bytes;
+          final key = CommunityStoryService.newRequestId();
+          final caption = type == CommunityMedia.image ? '' : 'Bon chans 🌞';
+          Future<CommunityPost> send(CommunityStoryService service) =>
+              service.publishMedia(caption,
+                  bytes: bytes, media: type, language: 'fr', requestId: key);
+          await expectLater(send(visitor), denied);
+          final post = await send(member);
+          expect(post.media, type);
+          expect(post.durationMs, type == CommunityMedia.voice ? 30000 : null);
+          expect(post.text, caption);
+          expect((await send(member)).id, post.id);
+          final shared = (await visitor.get(post.id))!;
+          expect(shared.media, type);
+          expect(await visitor.loadMedia(shared), orderedEquals(bytes));
+          expect((await visitor.setLiked(post.id, true)).media, type);
+          final changed = await member.edit(post, 'Nouvo tèks');
+          final cleared = await member.edit(changed, '');
+          expect(cleared.text, isEmpty);
+          expect(cleared.expiresAt, post.expiresAt);
+          expect((await visitor.get(post.id))!.text, isEmpty);
+          await member.deletePost(post.id);
+          expect(await visitor.get(post.id), isNull);
+          await expectLater(visitor.loadMedia(shared),
+              throwsA(isA<CommunityStoryException>()));
+        }
+      }
     },
     skip: !const bool.fromEnvironment('COMMUNITY_EMULATOR'),
   );
