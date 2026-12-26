@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:choloto/backend/schema/croix_record.dart';
 import 'package:choloto/components/cross_poster_heading.dart';
 import 'package:choloto/components/cross_widget.dart';
+import 'package:choloto/components/page_header_app_bar.dart';
 import 'package:choloto/croix/croix_widget.dart';
 import 'package:choloto/croix/croix_history_service.dart';
 import 'package:choloto/croix/croix_publication.dart';
@@ -27,10 +28,16 @@ import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
 import 'package:image/image.dart' as image;
 // ignore: depend_on_referenced_packages
 import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
+import 'package:choloto/services/poster_tracking.dart';
 
 import 'support/memory_firestore.dart';
 
 const _output = String.fromEnvironment('CROIX_VISUAL_DIR');
+const _historyTitles = {
+  'fr': 'Historique Croix de la chance',
+  'en': 'Lucky Cross History',
+  'cr': 'Istorik Kwa Lachans',
+};
 const _interDirectory = String.fromEnvironment('CROIX_INTER_DIR');
 const _headingFont =
     'assets/fonts/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf';
@@ -89,6 +96,11 @@ class _ShareSheet extends SharePlatform {
       List<String>? fileNameOverrides}) async {
     expect(fileNameOverrides, ['croix-de-la-chance.jpg']);
     expect(files.single.mimeType, 'image/jpeg');
+    final link = Uri.parse(text!);
+    expect(link.origin, 'https://app.choloto.com');
+    expect(link.path, '/croix');
+    expect(link.queryParameters['croixId'], 'published');
+    expect(link.queryParameters['ref'], matches(RegExp(r'^p1_[0-9a-f]{32}$')));
     this.subject = subject;
     origin = sharePositionOrigin;
     captures.add(await files.single.readAsBytes());
@@ -265,6 +277,27 @@ void _expectCompleteText(WidgetTester tester, Finder label) {
   expect(textBounds.contains(glyph.last.toRect().center), isTrue);
 }
 
+void _expectCroixHeader(WidgetTester tester, String title, double width) {
+  final backdrop = find.byType(PageHeaderBackdrop);
+  expect(backdrop, findsOneWidget);
+  expect(tester.widget<PageHeaderBackdrop>(backdrop).vip, isFalse);
+  final header = tester.getRect(backdrop);
+  expect(header.topLeft, Offset.zero);
+  expect(header.width, width);
+  // In English the printed poster and the toolbar have the same title.
+  final label = find.text(title).first;
+  _expectCompleteText(tester, label);
+  expect(tester.getRect(label).bottom, lessThanOrEqualTo(header.bottom));
+  final strings = FFLocalizations.of(tester.element(label));
+  final back = find.byTooltip(strings.getVariableText(
+      frText: 'Retour', enText: 'Back', crText: 'Retounen'));
+  expect(back.hitTestable(), findsOneWidget);
+  expect(tester.getSize(back), const Size.square(kMinInteractiveDimension));
+  expect(tester.getRect(back).right,
+      lessThanOrEqualTo(tester.getRect(label).left));
+  expect(find.text(strings.getText('viphstttl')), findsNothing);
+}
+
 Future<void> _export(WidgetTester tester, GlobalKey key, String name) async {
   await tester.runAsync(() async {
     final boundary =
@@ -285,6 +318,8 @@ void main() {
   _PresentationBinding();
   setupFirebaseCoreMocks();
   setUpAll(() async {
+    PosterTracking.instance =
+        PosterTracking(member: () => null, send: (event, account) async {});
     await Firebase.initializeApp();
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -492,11 +527,14 @@ void main() {
       theme: DarkModeTheme().materialTheme,
     ));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Historique VIP'));
+    final history = find.text(_historyTitles['fr']!);
+    await tester.ensureVisible(history);
+    await tester.tap(history);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     member.add(null);
     await tester.pumpAndSettle();
+    expect(history, findsOneWidget);
     expect(find.text('Accès VIP requis'), findsOneWidget);
     expect(calls, 0);
     member.add('vip');
@@ -519,7 +557,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('99'), findsNothing);
     expect(find.text('Accès VIP requis'), findsOneWidget);
-    await tester.tap(find.byType(BackButton));
+    await tester.tap(find.byTooltip('Retour'));
     await tester.pumpAndSettle();
     expect(find.text('07'), findsOneWidget);
   });
@@ -605,7 +643,7 @@ void main() {
           expect(tester.takeException(), isNull);
           final board = find.byType(CrossWidget).first;
           final strings = FFLocalizations.of(tester.element(board));
-          _expectCompleteText(tester, find.text(strings.getText('viphstttl')));
+          _expectCroixHeader(tester, _historyTitles[language]!, size.width);
           _expectCompleteText(
               tester,
               find.descendant(
@@ -632,11 +670,12 @@ void main() {
   for (final language in FFLocalizations.languages()) {
     for (final system in Brightness.values) {
       for (final size in [
+        const Size(320, 568),
         const Size(320, 640),
         const Size(390, 844),
         const Size(1440, 900)
       ]) {
-        final scale = size.width == 320 ? 2.0 : 1.0;
+        final scale = size.height == 640 ? 2.0 : 1.0;
         testWidgets(
             'Board preserves its nine positions in $language at ${size.width} / ${system.name} / $scale×',
             (tester) async {
@@ -651,6 +690,7 @@ void main() {
           final context = tester.element(board);
           expect(Theme.of(context).brightness, Brightness.dark);
           final loc = FFLocalizations.of(context);
+          _expectCroixHeader(tester, loc.getText('afym167o'), size.width);
           final title = loc.getText('63dg2p5g');
           final titleLabel =
               find.descendant(of: board, matching: find.text(title));
@@ -692,6 +732,25 @@ void main() {
           expect(find.text('app.choloto.com', findRichText: true), findsNothing,
               reason: 'The address belongs to the exported image');
           final boardRegion = tester.getRect(board);
+          final historyLabel = find.text(_historyTitles[language]!);
+          _expectCompleteText(tester, historyLabel);
+          final history = find.ancestor(
+              of: historyLabel, matching: find.bySubtype<ButtonStyleButton>());
+          final historyRect = tester.getRect(history);
+          expect(historyRect.top, greaterThanOrEqualTo(boardRegion.bottom));
+          expect(historyRect.height,
+              greaterThanOrEqualTo(kMinInteractiveDimension));
+          expect(historyRect.overlaps(tester.getRect(share)), isFalse);
+          if (scale == 1) {
+            expect(historyRect.bottom, lessThanOrEqualTo(size.height));
+          }
+          if (size.width == 1440) {
+            expect(
+                historyRect.center.dy, closeTo(tester.getCenter(share).dy, 1));
+          } else {
+            expect(historyRect.top, greaterThan(tester.getRect(share).bottom));
+            expect(historyRect.width, tester.getSize(share).width);
+          }
           for (final label in [titleLabel, dateLabel]) {
             expect(
                 tester.getCenter(label).dx, closeTo(boardRegion.center.dx, 1));
@@ -736,6 +795,12 @@ void main() {
             await _export(
                 tester, key, size.width == 390 ? 'croix-mobile' : 'croix-web');
           }
+          final header = find.byType(PageHeaderBackdrop);
+          final initialHeader = tester.getRect(header);
+          await tester.ensureVisible(history);
+          await tester.pumpAndSettle();
+          expect(history.hitTestable(), findsOneWidget);
+          expect(tester.getRect(header), initialHeader);
         });
       }
     }

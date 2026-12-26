@@ -29,7 +29,10 @@ import 'home_model.dart';
 export 'home_model.dart';
 
 class HomeWidget extends StatefulWidget {
-  const HomeWidget({super.key, this.inTabShell = false, this.bingoId});
+  const HomeWidget(
+      {super.key, this.inTabShell = false, this.bingoId, this.bingoTicket = 0});
+
+  final int bingoTicket;
 
   final bool inTabShell;
   final String? bingoId;
@@ -204,7 +207,10 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
             BingoRecord.collection.doc(id));
         if (!mounted) return;
         if (bingo != null && ModalRoute.of(context)?.isCurrent == true) {
-          await showBingoDialog(context: context, bingos: [bingo]);
+          await showBingoDialog(
+              context: context,
+              bingos: [bingo],
+              initialTicket: widget.bingoTicket);
           if (!mounted) return;
           if (FFAppState().bingo.doc == bingo.reference) {
             FFAppState().updateBingoStruct((current) => current..vue = true);

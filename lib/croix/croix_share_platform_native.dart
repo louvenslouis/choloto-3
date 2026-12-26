@@ -9,6 +9,7 @@ Future<bool> deliverPreparedCroixJpeg(
   Uint8List jpegBytes, {
   required String fileName,
   required String subject,
+  String? link,
   Rect? sharePositionOrigin,
   bool Function()? isCurrent,
 }) async {
@@ -21,6 +22,7 @@ Future<bool> deliverPreparedCroixJpeg(
       ),
     ],
     subject: subject,
+    text: link,
     fileNameOverrides: [fileName],
     sharePositionOrigin: sharePositionOrigin,
   );

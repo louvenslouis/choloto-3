@@ -6,15 +6,19 @@ import 'package:flutter/rendering.dart';
 import '/backend/backend.dart';
 import '/components/cross_widget.dart';
 import '/components/poster_share.dart';
+import '/services/poster_tracking.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import 'croix_page_layout.dart';
 import 'croix_history_widget.dart';
+import 'croix_history_service.dart';
 import 'croix_publication.dart';
 export 'croix_model.dart';
 
 class CroixWidget extends StatefulWidget {
-  const CroixWidget({super.key, this.records});
+  const CroixWidget({super.key, this.records, this.croixId});
+
+  final String? croixId;
 
   final Stream<List<CroixRecord>>? records;
 
@@ -36,6 +40,7 @@ class _CroixWidgetState extends State<CroixWidget> {
   int _subscription = 0;
   Uint8List? _preparedJpegBytes;
   Object? _currentVisualSignature;
+  String? _currentRecordId;
 
   Stream<List<CroixRecord>> _watchRecords() =>
       widget.records ?? watchLatestCroix();
@@ -62,7 +67,10 @@ class _CroixWidgetState extends State<CroixWidget> {
   @override
   void didUpdateWidget(CroixWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.records != oldWidget.records) _restartRecords();
+    if (widget.records != oldWidget.records ||
+        widget.croixId != oldWidget.croixId) {
+      _restartRecords();
+    }
   }
 
   void _restartRecords() {
@@ -186,16 +194,19 @@ class _CroixWidgetState extends State<CroixWidget> {
       final localizations = FFLocalizations.of(shareContext);
       bool stillCurrent() =>
           canShare() && identical(jpegBytes, _preparedJpegBytes);
+      final link = PosterTracking.instance
+          .createLink(PosterSource.croix, publicationId: _currentRecordId);
       final downloaded = await sharePosterJpeg(
         shareContext,
         jpegBytes,
         fileName: 'croix-de-la-chance.jpg',
+        link: link,
         subject: localizations.getText('croixsharetitle'),
         isCurrent: stillCurrent,
       );
       if (downloaded && stillCurrent() && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(localizations.getText('croixsharedownload'))));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(posterDownloadNotice(context, link));
       }
     } catch (error, stackTrace) {
       debugPrint('Croix sharing failed: $error\n$stackTrace');
@@ -218,6 +229,16 @@ class _CroixWidgetState extends State<CroixWidget> {
       stream: _records,
       builder: (context, snapshot) {
         final record = snapshot.hasError ? null : snapshot.data?.firstOrNull;
+        final shared = widget.croixId;
+        _currentRecordId = record?.reference.id;
+        if (shared != null && record != null && _currentRecordId != shared) {
+          // Never substitute a newer board or bypass the VIP archive gate.
+          _prepareWhenNeeded(null);
+          return CroixHistoryWidget(
+              key: ValueKey(shared),
+              loadPage: (uid, cursor) =>
+                  loadCroixHistory(uid, cursor, sharedId: shared));
+        }
         Widget content;
         if (record == null) {
           _prepareWhenNeeded(null);

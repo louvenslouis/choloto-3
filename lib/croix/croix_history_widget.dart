@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '/components/cross_widget.dart';
-import '/components/page_header_app_bar.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
 import 'croix_history_service.dart';
-import 'package:go_router/go_router.dart';
+import 'croix_page_layout.dart';
 import 'croix_widget.dart';
 
 class CroixHistoryWidget extends StatefulWidget {
@@ -31,44 +31,35 @@ class _CroixHistoryWidgetState extends State<CroixHistoryWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = FlutterFlowTheme.of(context);
-    final strings = FFLocalizations.of(context);
-    return Scaffold(
-      backgroundColor: theme.designToken.background.home,
-      appBar: PageHeaderAppBar(
-        vip: true,
-        leading: BackButton(onPressed: () {
-          if (Navigator.canPop(context)) {
-            Navigator.pop(context);
-          } else {
-            context.goNamed(CroixWidget.routeName);
+    return CroixPageScaffold(
+      title: FFLocalizations.of(context).getText('croix_history_title'),
+      onBack: () {
+        if (Navigator.canPop(context)) {
+          Navigator.pop(context);
+        } else {
+          context.goNamed(CroixWidget.routeName);
+        }
+      },
+      body: StreamBuilder<String?>(
+        key: ValueKey(_attempt),
+        stream: _member,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return _HistoryStatus(
+                message: 'viphsterr',
+                retry: () => setState(() {
+                      _attempt++;
+                      _member = widget.watchMember();
+                    }));
           }
-        }),
-        title: Text(strings.getText('viphstttl'),
-            style: theme.designToken.vip.typography.heading(22)),
-      ),
-      body: SafeArea(
-        child: StreamBuilder<String?>(
-          key: ValueKey(_attempt),
-          stream: _member,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return _HistoryStatus(
-                  message: 'viphsterr',
-                  retry: () => setState(() {
-                        _attempt++;
-                        _member = widget.watchMember();
-                      }));
-            }
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final uid = snapshot.data;
-            if (uid == null) return const _HistoryStatus(message: 'viphstacc');
-            return _HistoryList(
-                key: ValueKey(uid), uid: uid, load: widget.loadPage);
-          },
-        ),
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final uid = snapshot.data;
+          if (uid == null) return const _HistoryStatus(message: 'viphstacc');
+          return _HistoryList(
+              key: ValueKey(uid), uid: uid, load: widget.loadPage);
+        },
       ),
     );
   }
@@ -145,7 +136,8 @@ class _HistoryListState extends State<_HistoryList> {
     }
     return Center(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 500 + spacing.md * 2),
+        constraints: BoxConstraints(
+            maxWidth: CroixPageScaffold.contentWidth + spacing.md * 2),
         child: ListView.separated(
           padding: EdgeInsets.all(spacing.md),
           itemCount: _entries.length +

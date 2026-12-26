@@ -128,6 +128,7 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
                               index,
                               statuses.length,
                               result: page.result,
+                              ticket: page.ticket,
                               bingoAvailable:
                                   resultsByBingo.containsKey(story.bingo?.path),
                               active: index == visibleIndex,
@@ -257,6 +258,7 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
     int index,
     int storyCount, {
     required DataStackStruct? result,
+    required int ticket,
     required bool bingoAvailable,
     required bool active,
   }) {
@@ -273,6 +275,7 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
                 },
                 child: _MixedBingoStory(
                   storyId: active ? (story.bingo, index) : null,
+                  ticket: ticket,
                   shareKey: Key('story_bingo_${index}_of_$storyCount'),
                   result: result,
                 ),
@@ -333,8 +336,12 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
 /// page needs a clock, and its loop must never advance the page itself.
 class _MixedBingoStory extends StatefulWidget {
   const _MixedBingoStory(
-      {required this.storyId, required this.shareKey, required this.result});
-  final Object? storyId;
+      {required this.storyId,
+      required this.shareKey,
+      required this.result,
+      required this.ticket});
+  final (DocumentReference?, int)? storyId;
+  final int ticket;
   final Key shareKey;
   final DataStackStruct? result;
 
@@ -390,6 +397,8 @@ class _MixedBingoStoryState extends State<_MixedBingoStory>
         BingoShareableStory(
           fullBleed: true,
           key: widget.shareKey,
+          bingoId: widget.storyId?.$1?.id,
+          ticket: widget.ticket,
           result: widget.result,
           navigationBehind: true,
           active: widget.storyId != null,

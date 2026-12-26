@@ -1272,6 +1272,14 @@ service cloud.firestore {
           payment.keys().hasAny(['user_uid', 'user_ref']);
     }
 
+    // Only the tracking callable records events. The dashboard reads them.
+    match /posterShares/{link} {
+      allow read: if isAdmin();
+    }
+    match /posterVisits/{visit} {
+      allow read: if isAdmin();
+    }
+
     match /payment_transactions/{document} {
       match /files/receipt {
         allow get: if signedIn() && (isAdmin() ||

@@ -183,6 +183,18 @@ void main() {
     });
   }
 
+  test('Shares the tracked URL as text alongside the unmodified JPEG',
+      () async {
+    browser();
+    const link = 'https://app.choloto.com/croix?ref=the-share';
+    final sent = deliverPreparedCroixJpeg(jpeg,
+        fileName: fileName, subject: title, link: link);
+    expect(shares.single.text, link);
+    expect(capabilityChecks.single.text, link);
+    expect(await sent, isFalse);
+    await expectPoster(shares.single.files.toDart.single);
+  });
+
   test('Cancelling the native share sheet never downloads the image', () async {
     browser(rejection: 'AbortError');
     expect(await deliver(), isFalse);

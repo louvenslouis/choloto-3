@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 
 import '/components/draw_result_chip.dart';
 import '/components/poster_share.dart';
+import '/services/poster_tracking.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 
@@ -10,6 +11,7 @@ class DrawShareButton extends StatelessWidget {
   const DrawShareButton({
     super.key,
     required this.market,
+    required this.drawId,
     required this.logo,
     required this.size,
     required this.period,
@@ -19,6 +21,7 @@ class DrawShareButton extends StatelessWidget {
   });
 
   final String market;
+  final String? drawId;
   final String logo;
   final double size;
   final String period;
@@ -130,7 +133,10 @@ class _DrawSharePreviewState extends State<_DrawSharePreview> {
     bool current() => mounted && route?.isCurrent == true;
     if (_failed) setState(() => _failed = false);
     try {
+      final link = PosterTracking.instance
+          .createLink(PosterSource.draw, publicationId: result.drawId);
       final downloaded = await sharePosterJpeg(anchor, _jpeg!,
+          link: link,
           fileName:
               'choloto-tirage-${result.date?.millisecondsSinceEpoch ?? 'resultat'}.jpg',
           subject: [
@@ -142,8 +148,7 @@ class _DrawSharePreviewState extends State<_DrawSharePreview> {
       if (mounted && current() && downloaded) {
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
-        messenger.showSnackBar(
-            SnackBar(content: Text(strings.getText('croixsharedownload'))));
+        messenger.showSnackBar(posterDownloadNotice(context, link));
       }
     } catch (_) {
       if (mounted && current()) {

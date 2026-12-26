@@ -19,7 +19,9 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import 'flutter_flow/flutter_flow_util.dart';
 import 'flutter_flow/internationalization.dart';
 import '/services/startup_images.dart';
+import 'services/app_audience.dart';
 import 'services/push_notification_service.dart';
+import 'services/poster_tracking.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'index.dart';
 
@@ -32,10 +34,12 @@ void main() async {
   usePathUrlStrategy();
 
   await initFirebase();
+  AppAudience.start();
   await FFLocalizations.initialize();
 
   final appState = FFAppState(); // Initialize FFAppState
   await appState.initializePersistedState();
+  PosterTracking.instance.restoreVisitor(appState.prefs);
 
   runApp(ChangeNotifierProvider(
     create: (context) => appState,
@@ -97,6 +101,8 @@ class _MyAppState extends State<MyApp> {
     PushNotificationService.instance.setLanguageCode(initialLanguage);
     _appStateNotifier = AppStateNotifier.instance;
     _router = createRouter(_appStateNotifier);
+    _router.routeInformationProvider.addListener(_trackPosterRoute);
+    _trackPosterRoute();
     unawaited(
       PushNotificationService.instance.initialize(
         onOpen: _openPushNotification,
@@ -152,9 +158,18 @@ class _MyAppState extends State<MyApp> {
     _authenticatedUserSubscription = authenticatedUserStream.listen((_) {});
     _firebaseUserSubscription = cholotoFirebaseUserStream().listen((user) {
       _appStateNotifier.update(user);
+      unawaited(AppAudience.instance?.onSession(
+        user.loggedIn && !user.isAnonymous ? user.uid : null,
+      ));
+      unawaited(PosterTracking.instance.onAuthChanged());
       unawaited(PushNotificationService.instance.syncAuthorizedSubscription());
     });
     _jwtTokenSubscription = jwtTokenStream.listen((_) {});
+  }
+
+  void _trackPosterRoute() {
+    unawaited(PosterTracking.instance
+        .onRoute(_router.routeInformationProvider.value.uri));
   }
 
   void _openPushNotification(RemoteMessage message) {
@@ -172,6 +187,8 @@ class _MyAppState extends State<MyApp> {
 
   @override
   void dispose() {
+    AppAudience.instance?.dispose();
+    _router.routeInformationProvider.removeListener(_trackPosterRoute);
     _authenticatedUserSubscription?.cancel();
     _firebaseUserSubscription?.cancel();
     _jwtTokenSubscription?.cancel();

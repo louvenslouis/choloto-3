@@ -15,7 +15,9 @@ import 'tirages_model.dart';
 export 'tirages_model.dart';
 
 class TiragesWidget extends StatefulWidget {
-  const TiragesWidget({super.key});
+  const TiragesWidget({super.key, this.drawId});
+
+  final String? drawId;
 
   static String routeName = 'Tirages';
   static String routePath = '/resultats';
@@ -80,6 +82,23 @@ class _TiragesWidgetState extends State<TiragesWidget> {
       _nextPageMarker = null;
     });
     try {
+      final id = widget.drawId;
+      if (id != null && !logEvent) {
+        final document = await ResultatsRecord.collection.doc(id).get();
+        if (!mounted) return;
+        final selected =
+            document.exists ? ResultatsRecord.fromSnapshot(document) : null;
+        safeSetState(() {
+          _tirages.clear();
+          if (selected != null &&
+              _supportedLotteryCodes.contains(selected.tirage)) {
+            _tirages.add(selected);
+          }
+          _hasMore = false;
+          _loadingInitialPage = false;
+        });
+        return;
+      }
       final page = await _loadTiragesPage();
       if (!mounted) return;
       safeSetState(() {

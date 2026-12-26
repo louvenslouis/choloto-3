@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '/croix/croix_share.dart'
     if (dart.library.js_interop) 'poster_jpeg_web.dart';
@@ -133,12 +134,34 @@ ui.Image _signedPoster(
   }
 }
 
+SnackBar posterDownloadNotice(BuildContext context, Uri link) {
+  final strings = FFLocalizations.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  return SnackBar(
+    content: Text(strings.getText('croixsharedownload')),
+    action: SnackBarAction(
+      label: strings.getText('poster_copy_link'),
+      onPressed: () async {
+        try {
+          await Clipboard.setData(ClipboardData(text: link.toString()));
+        } catch (_) {
+          if (messenger.mounted) {
+            messenger.showSnackBar(
+                SnackBar(content: SelectableText(link.toString())));
+          }
+        }
+      },
+    ),
+  );
+}
+
 /// Calls the platform share API immediately when the JPEG has been prepared.
 Future<bool> sharePosterJpeg(
   BuildContext shareContext,
   Uint8List jpegBytes, {
   required String fileName,
   required String subject,
+  Uri? link,
   required bool Function() isCurrent,
 }) {
   final box = shareContext.findRenderObject() as RenderBox;
@@ -149,6 +172,7 @@ Future<bool> sharePosterJpeg(
     jpegBytes,
     fileName: fileName,
     subject: subject,
+    link: link?.toString(),
     sharePositionOrigin: anchor.isEmpty
         ? Rect.fromCenter(center: viewport.center, width: 1, height: 1)
         : anchor,

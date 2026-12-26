@@ -31,6 +31,17 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "appAudience",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "appAudience",
+      "fieldPath": "history",
+      "indexes": []
+    },
+    {
       "collectionGroup": "evidence",
       "fieldPath": "base64",
       "indexes": []

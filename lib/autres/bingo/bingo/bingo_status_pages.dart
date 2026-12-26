@@ -4,12 +4,16 @@ import '/backend/schema/structs/data_stack_struct.dart';
 Iterable<DataStackStruct?> bingoStatusResults(List<DataStackStruct> results) =>
     results.isEmpty ? const [null] : results;
 
-typedef BingoStatusPage = ({int publication, DataStackStruct? result});
+typedef BingoStatusPage = ({
+  int publication,
+  int ticket,
+  DataStackStruct? result
+});
 
 List<BingoStatusPage> bingoStatusPages(
         Iterable<List<DataStackStruct>> publications) =>
     [
       for (final (index, results) in publications.indexed)
-        for (final result in bingoStatusResults(results))
-          (publication: index, result: result),
+        for (final (ticket, result) in bingoStatusResults(results).indexed)
+          (publication: index, ticket: ticket, result: result),
     ];

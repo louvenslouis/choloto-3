@@ -61,7 +61,8 @@ class CroixHistoryAccessDenied implements Exception {
 }
 
 Future<CroixHistoryPage> loadCroixHistory(
-    String uid, CroixHistoryCursor? cursor) async {
+    String uid, CroixHistoryCursor? cursor,
+    {String? sharedId}) async {
   final user = FirebaseAuth.instance.currentUser;
   if (user == null || user.isAnonymous || user.uid != uid) {
     throw const CroixHistoryAccessDenied();
@@ -73,6 +74,18 @@ Future<CroixHistoryPage> loadCroixHistory(
           isGreaterThanOrEqualTo: Timestamp(-62135596800, 0),
           isLessThanOrEqualTo: Timestamp(253402300799, 999999999))
       .orderBy('date', descending: true);
+  if (sharedId != null) {
+    final target = await FirebaseFirestore.instance
+        .collection('croix')
+        .doc(sharedId)
+        .get();
+    if (!target.exists || target.data()?['date'] is! Timestamp) {
+      return (entries: <CroixHistoryEntry>[], cursor: null);
+    }
+    final older = await query.startAfterDocument(target).limit(1).get();
+    final page = croixHistoryPage([target, ...older.docs], firstPage: false);
+    return (entries: [page.entries.first], cursor: null);
+  }
   if (cursor != null) query = query.startAfterDocument(cursor);
 
   // The public page already shows the latest cross. Fetch one extra record

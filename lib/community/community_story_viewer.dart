@@ -12,6 +12,7 @@ import '/flutter_flow/internationalization.dart';
 import '/flutter_flow/nav/nav.dart';
 import '/stories/story_action.dart';
 import '/stories/story_artwork.dart';
+import '/services/poster_tracking.dart';
 import '/stories/story_body.dart';
 import '/stories/story_comment_button.dart';
 import '/stories/story_viewer_shell.dart';
@@ -401,7 +402,8 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
   }
 
   Future<void> _share(CommunityPost post, BuildContext anchor) async {
-    final link = widget.shareUri(post.id);
+    final link = PosterTracking.instance.createLink(PosterSource.community,
+        publicationId: post.id, destination: widget.shareUri(post.id));
     final box = anchor.findRenderObject() as RenderBox;
     try {
       await Share.shareUri(link,

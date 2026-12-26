@@ -23,6 +23,7 @@ Future<bool> deliverPreparedCroixJpeg(
   Uint8List jpegBytes, {
   required String fileName,
   required String subject,
+  String? link,
   Rect? sharePositionOrigin,
   bool Function()? isCurrent,
 }) {
@@ -51,6 +52,7 @@ Future<bool> deliverPreparedCroixJpeg(
       files: <web.File>[file].toJS,
       title: subject,
     );
+    if (link != null) shareData.text = link;
     if (navigator.canShare(shareData)) {
       // Start the share sheet in the tap handler whenever the cached JPEG is ready.
       return _completeBrowserShare(navigator.share(shareData), download);

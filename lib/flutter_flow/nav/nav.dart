@@ -2,6 +2,7 @@ import '/ads/croix_ad_stub.dart'
     if (dart.library.js_interop) '/ads/croix_ad_web.dart';
 import '/payments/payment_requests_widget.dart';
 import '/croix/croix_history_widget.dart';
+import '/services/poster_tracking.dart';
 import '/community/community_story_link.dart';
 import '/community/community_story_viewer.dart';
 import 'dart:async';
@@ -116,9 +117,19 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
         FFRoute(
           name: TiragesWidget.routeName,
           path: TiragesWidget.routePath,
-          builder: (context, params) => params.isEmpty
-              ? NavBarPage(initialPage: 'Tirages')
-              : TiragesWidget(),
+          builder: (context, params) {
+            final id =
+                sharedDocumentId(params.state.uri.queryParameters['drawId']);
+            if (id != null) {
+              return NavBarPage(
+                  key: ValueKey(('draw', id)),
+                  initialPage: 'Tirages',
+                  page: TiragesWidget(drawId: id));
+            }
+            return params.isEmpty
+                ? NavBarPage(initialPage: 'Tirages')
+                : TiragesWidget();
+          },
         ),
         FFRoute(
           name: TchalaWidget.routeName,
@@ -159,7 +170,9 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
         FFRoute(
           name: CroixWidget.routeName,
           path: CroixWidget.routePath,
-          builder: (context, params) => gateCroix(const CroixWidget()),
+          builder: (context, params) => gateCroix(CroixWidget(
+              croixId: sharedDocumentId(
+                  params.state.uri.queryParameters['croixId']))),
         ),
         FFRoute(
           name: CroixHistoryWidget.routeName,
@@ -236,15 +249,19 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           name: HomeWidget.routeName,
           path: HomeWidget.routePath,
           builder: (context, params) {
-            final bingoId = params.state.uri.queryParameters['bingoId'];
+            final query = params.state.uri.queryParameters;
+            final bingoId = sharedDocumentId(query['bingoId']);
             if (bingoId != null) {
+              final ticket = int.tryParse(query['ticket'] ?? '') ?? 0;
               return NavBarPage(
-                key: ValueKey(('bingo', bingoId)),
+                key: ValueKey(('bingo', bingoId, ticket)),
                 initialPage: 'Home',
-                page: HomeWidget(inTabShell: true, bingoId: bingoId),
+                page: HomeWidget(
+                    inTabShell: true, bingoId: bingoId, bingoTicket: ticket),
               );
             }
-            return params.isEmpty
+            return params.isEmpty ||
+                    params.state.uri.queryParameters.containsKey('ref')
                 ? NavBarPage(initialPage: 'Home')
                 : const HomeWidget();
           },

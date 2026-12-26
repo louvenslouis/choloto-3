@@ -22,6 +22,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:choloto/services/poster_tracking.dart';
 // google_fonts provides a replaceable font manifest for offline widget tests.
 // ignore: implementation_imports
 import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
@@ -57,6 +58,12 @@ class _DrawShareSheet extends SharePlatform {
     expect(files.single.mimeType, 'image/jpeg');
     expect(fileNameOverrides!.single, endsWith('.jpg'));
     expect(subject, contains('Floride · Soir'));
+    final uri = Uri.parse(text!);
+    expect(uri.path, '/resultats');
+    expect(uri.queryParameters, {
+      'drawId': 'demo-fl-24-20',
+      'ref': 'p1_7adf7e8134eeabdcb56a74a0da0b7838'
+    });
     expect(sharePositionOrigin?.isEmpty, false);
     bytes = await files.single.readAsBytes();
     return const ShareResult('', ShareResultStatus.dismissed);
@@ -302,6 +309,8 @@ void main() {
 
   testWidgets('the selected draw shares its dated four-ball JPEG',
       (tester) async {
+    PosterTracking.instance =
+        PosterTracking(member: () => 'sender', send: (event, account) async {});
     final sheet = _DrawShareSheet();
     final previous = SharePlatform.instance;
     SharePlatform.instance = sheet;

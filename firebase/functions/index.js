@@ -56,6 +56,11 @@ exports.onAssistantReplyCreated = notifications
 exports.onAccountActivated = notifications.document("user/{userId}")
   .onUpdate(member.onAccountActivated);
 
+const {createPosterTracking} = require("./poster_tracking");
+exports.posterTracking = functions.region("northamerica-northeast1")
+  .runWith({memory: "256MB", timeoutSeconds: 30, maxInstances: 5})
+  .https.onCall(createPosterTracking({firestore: admin.firestore()}));
+
 const {createCommunityStories} = require("./community_stories");
 exports.communityStories = functions.region("northamerica-northeast1")
   .runWith({memory: "256MB", timeoutSeconds: 30, maxInstances: 10})
@@ -81,3 +86,12 @@ exports.expireCommunityMedia = functions.region("northamerica-northeast1")
 exports.deleteCommunityMedia = functions.region("northamerica-northeast1")
   .runWith({failurePolicy: true})
   .firestore.document("communityFeed/{post}/body/post").onDelete(communityMedia.onDelete);
+
+const {createAppAudience} = require("./app_audience");
+const audience = createAppAudience({firestore: admin.firestore()});
+exports.recordAppVisit = functions.region("northamerica-northeast1")
+  .runWith({memory: "256MB", timeoutSeconds: 20, maxInstances: 5})
+  .https.onCall(audience.record);
+exports.getDashboardAudience = functions.region("northamerica-northeast1")
+  .runWith({memory: "256MB", timeoutSeconds: 60, maxInstances: 3})
+  .https.onCall(audience.read);

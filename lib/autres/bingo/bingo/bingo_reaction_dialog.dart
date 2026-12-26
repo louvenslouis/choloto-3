@@ -10,7 +10,14 @@ import 'bingo_shareable_story.dart';
 
 class BingoReactionDialog extends StatelessWidget {
   const BingoReactionDialog(
-      {super.key, required this.reaction, required this.result});
+      {super.key,
+      required this.reaction,
+      required this.result,
+      this.bingoId,
+      this.ticket = 0});
+
+  final String? bingoId;
+  final int ticket;
 
   final BingoReaction reaction;
   final DataStackStruct? result;
@@ -62,6 +69,8 @@ class BingoReactionDialog extends StatelessWidget {
                   SizedBox(height: tokens.spacing.sm),
                   BingoShareableStory(
                     result: result,
+                    bingoId: bingoId,
+                    ticket: ticket,
                     showWinBanner: won,
                     navigationBehind: true,
                     layoutBuilder: (poster, shareButton) => Column(

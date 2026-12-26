@@ -295,6 +295,7 @@ class _DrawSurfaceState extends State<_DrawSurface>
             final identity = Row(
               children: [
                 DrawShareButton(
+                  drawId: record?.reference.id,
                   market: widget.title,
                   logo: widget.asset,
                   size: logoSize,

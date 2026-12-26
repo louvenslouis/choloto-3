@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import '/autres/bingo/stackbingo/bingo_story_result_ticket.dart';
 import '/backend/schema/structs/data_stack_struct.dart';
 import '/components/poster_share.dart';
+import '/services/poster_tracking.dart';
 import '/croix/croix_share_platform.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
@@ -18,6 +19,8 @@ class BingoShareableStory extends StatefulWidget {
   const BingoShareableStory({
     super.key,
     required this.result,
+    this.bingoId,
+    this.ticket = 0,
     this.active = true,
     this.showWinBanner = false,
     this.navigationBehind = false,
@@ -27,6 +30,8 @@ class BingoShareableStory extends StatefulWidget {
   });
 
   final DataStackStruct? result;
+  final String? bingoId;
+  final int ticket;
   final bool active;
   final bool showWinBanner;
   final bool navigationBehind;
@@ -39,6 +44,8 @@ class BingoShareableStory extends StatefulWidget {
       BingoShareableStory(
         key: key,
         result: result,
+        bingoId: bingoId,
+        ticket: ticket,
         active: active,
         showWinBanner: showWinBanner,
         navigationBehind: navigationBehind,
@@ -141,13 +148,16 @@ class _BingoShareableStoryState extends State<BingoShareableStory> {
       final bytes = _jpeg ?? await _prepare();
       if (!current() || !anchor.mounted) return;
       if (bytes == null) throw StateError('Bingo poster unavailable');
+      final link = PosterTracking.instance.createLink(PosterSource.bingo,
+          publicationId: widget.bingoId, ticket: widget.ticket);
       final downloaded = await sharePosterJpeg(anchor, bytes,
+          link: link,
           fileName: 'bingo.jpg',
           subject: strings.getText('bingo_share_title'),
           isCurrent: current);
       if (downloaded && current() && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(strings.getText('croixsharedownload'))));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(posterDownloadNotice(context, link));
       }
     } catch (error) {
       if (current() && mounted) {

@@ -2,6 +2,7 @@ import '/auth/firebase_auth/auth_util.dart';
 import '/auth/email_address.dart';
 import '/backend/backend.dart';
 import '/services/startup_images.dart';
+import '/services/app_audience.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
@@ -271,6 +272,7 @@ class _WelcomeWidgetState extends State<WelcomeWidget> {
           key: const ValueKey('onboarding-guest-button'),
           onPressed: () async {
             logFirebaseEvent('WELCOME_CONNECTER_EN_TANT_QU_INVITER_BTN');
+            AppAudience.instance?.onGuest();
             logFirebaseEvent('Button_navigate_to');
             context.pushNamed(HomeWidget.routeName);
           },

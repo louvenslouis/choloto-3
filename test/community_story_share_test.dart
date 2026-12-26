@@ -5,6 +5,7 @@ import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:choloto/services/poster_tracking.dart';
 // ignore: depend_on_referenced_packages
 import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
 
@@ -33,6 +34,8 @@ void main() {
   testWidgets(
       'a shared status opens, shares only its link and expires on screen',
       (tester) async {
+    PosterTracking.instance =
+        PosterTracking(member: () => 'sender', send: (event, account) async {});
     final sheet = _ShareSheet();
     final previousPlatform = SharePlatform.instance;
     SharePlatform.instance = sheet;
@@ -74,13 +77,16 @@ void main() {
     expect(find.text(post.text), findsOneWidget);
     await tester.tap(find.byTooltip('Share'));
     await tester.pump();
-    expect(sheet.uri, communityStoryShareUri(post.id));
+    final shared = sheet.uri!;
+    expect(shared.queryParameters,
+        {'story': post.id, 'ref': 'p1_7adf7e8134eeabdcb56a74a0da0b7838'});
+    expect(shared.path, communityStoryShareUri(post.id).path);
     expect(copied, isNull);
 
     sheet.supported = false;
     await tester.tap(find.byTooltip('Share'));
     await tester.pump();
-    expect(copied, communityStoryShareUri(post.id).toString());
+    expect(copied, shared.toString());
     expect(find.text('Link copied.'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 6));

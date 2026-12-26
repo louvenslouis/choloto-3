@@ -2355,5 +2355,18 @@ for (const path of [communityPath, 'communityStoryStats/private-test', 'communit
 }
 console.log('Community story private path checks passed.');
 
+for (const path of ['posterShares', 'posterVisits', 'posterLinks']) {
+  const event = `${path}/unknown`;
+  for (const token of [undefined, anonymousGuest.token, owner.token, other.token, admin.token]) {
+    const dashboard = token === admin.token && path !== 'posterLinks';
+    expectStatus(await firestoreRequest(path, {token}), dashboard ? 200 : 403, `${path} list`);
+    expectStatus(await firestoreRequest(event, {token}), dashboard ? 404 : 403, `${path} get`);
+    expectStatus(await firestoreRequest(event, {token, method: 'PATCH', fields: {user_uid: stringValue(owner.uid)}}),
+      403, `${path} refuses direct events`);
+    expectStatus(await firestoreRequest(event, {token, method: 'DELETE'}), 403, `${path} refuses deletion`);
+  }
+}
+console.log('Poster tracking access checks passed.');
+
 const {checkCommunityDirect} = await import('./community_direct_rules.mjs');
 await checkCommunityDirect({projectId,owner,other,anonymousGuest,admin,firestoreRequest,firestoreCommit,expectStatus});

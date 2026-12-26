@@ -85,6 +85,7 @@ class _TirageResultRowState extends State<TirageResultRow> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   DrawShareButton(
+                      drawId: result.reference.id,
                       market: title,
                       logo: logo,
                       size: logoSize,

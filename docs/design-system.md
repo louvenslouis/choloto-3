@@ -123,6 +123,8 @@ L’assistant guidé et la carte de contact du suivi d’abonnement reprennent l
 
 ## Page Croix de la chance
 
+La Croix et son historique partagent le même [en-tête saphir](../lib/croix/croix_page_layout.dart). La flèche de retour et le titre restent visibles pendant le défilement. Sous l’affiche, « Historique Croix de la chance » suit « Partager le visuel ». Les boutons occupent chacun une ligne sur téléphone et se placent côte à côte quand la largeur et la taille du texte le permettent. La consultation de l’historique reste réservée aux membres VIP.
+
 Le fond de l’affiche reprend le jaune CHOLOTO et le grain du métal brossé. Le titre et la date complète sont imprimés en noir, dans l’axe du X doré de l’accueil. Les huit nombres blancs se lisent sur des médaillons anthracite. Toucher le X lance une onde qui secoue brièvement chaque médaillon à son passage. Les cases vides gardent leur place. L’affiche reste immobile lorsque la réduction des animations est activée et dans le JPEG partagé. Le bouton jaune « Partager le visuel » exporte l’affiche en JPEG. Une bande sombre au bas de l’image partagée porte la signature « app.choloto.com ». [Affiche de la Croix](../lib/components/cross_widget.dart) · [Matière de la carte](../lib/components/cross_poster_surface.dart)
 
 ## Stories YouTube

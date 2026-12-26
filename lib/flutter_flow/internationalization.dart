@@ -401,6 +401,11 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'cr': 'Kwa Lachans',
       'en': 'Lucky Cross',
     },
+    'croix_history_title': {
+      'fr': 'Historique Croix de la chance',
+      'cr': 'Istorik Kwa Lachans',
+      'en': 'Lucky Cross History',
+    },
     'croix_history_empty': {
       'fr': 'Aucune croix antérieure.',
       'cr': 'Pa gen kwa anvan sa.',
@@ -477,6 +482,11 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'fr': 'Impossible de partager la Croix de la Chance pour le moment.',
       'cr': 'Nou pa kapab pataje Kwa Lachans la kounye a.',
       'en': 'The Lucky Cross could not be shared right now.',
+    },
+    'poster_copy_link': {
+      'fr': 'Copier le lien',
+      'cr': 'Kopye lyen an',
+      'en': 'Copy link',
     },
     'croixsharedownload': {
       'fr':

@@ -1,6 +1,9 @@
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/main.dart';
+import 'package:choloto/croix/croix_widget.dart';
+import 'package:choloto/tirages/tirages/tirages_widget.dart';
+import 'package:choloto/components/poster_share.dart';
 import 'package:choloto/community/community_story_link.dart';
 import 'package:choloto/community/community_story_viewer.dart';
 import 'package:choloto/autres/home/home_widget.dart';
@@ -162,6 +165,76 @@ void main() {
     final shell = page.child as NavBarPage;
     expect(shell.initialPage, 'Home');
     expect((shell.page as HomeWidget).bingoId, 'tirage & 1');
+  });
+
+  testWidgets('tracked posters preserve guest destinations and Home tabs',
+      (tester) async {
+    final notifier = AppStateNotifier.createForTesting()
+      ..user = _Visitor()
+      ..stopShowingSplashImage();
+    final router = createRouter(notifier);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(const SizedBox());
+    final context = tester.element(find.byType(SizedBox));
+    const ref = '57c261ff-77e7-4d41-b28e-9a24a2922674';
+    for (final path in [
+      '/home?ref=$ref',
+      '/home?bingoId=abc&ticket=2&ref=$ref',
+      '/resultats?drawId=ny&ref=$ref',
+      '/croix?croixId=edition&ref=$ref'
+    ]) {
+      final matches = router.configuration.findMatch(path);
+      final route = matches.last.route as GoRoute;
+      final state = router.configuration.buildTopLevelGoRouterState(matches);
+      expect(await route.redirect!(context, state), isNull);
+      final page = route.pageBuilder!(context, state) as MaterialPage;
+      if (path.startsWith('/croix')) {
+        expect((page.child as CroixWidget).croixId, 'edition');
+      } else if (path.startsWith('/resultats')) {
+        final shell = page.child as NavBarPage;
+        expect(shell.initialPage, 'Tirages');
+        expect((shell.page as TiragesWidget).drawId, 'ny');
+      } else {
+        final shell = page.child as NavBarPage;
+        expect(shell.initialPage, 'Home');
+        if (path.contains('bingoId')) {
+          expect((shell.page as HomeWidget).bingoId, 'abc');
+          expect((shell.page as HomeWidget).bingoTicket, 2);
+        }
+      }
+    }
+  });
+
+  testWidgets('poster download offers the exact link in all locales',
+      (tester) async {
+    final link = Uri.parse('https://app.choloto.com/croix?ref=abc');
+    String? copied;
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+      return null;
+    });
+    for (final entry in const {
+      'fr': 'Copier le lien',
+      'en': 'Copy link',
+      'cr': 'Kopye lyen an'
+    }.entries) {
+      for (final size in [const Size(320, 568), const Size(1280, 800)]) {
+        copied = null;
+        await _pumpAtSize(tester, size: size, locale: Locale(entry.key));
+        final context =
+            tester.element(find.byKey(const ValueKey('navigation-test-page')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(posterDownloadNotice(context, link));
+        await tester.pumpAndSettle();
+        expect(find.text(entry.value), findsOneWidget);
+        expect(copied, isNull);
+        await tester.tap(find.text(entry.value));
+        await tester.pumpAndSettle();
+        expect(copied, link.toString());
+        expect(tester.takeException(), isNull);
+      }
+    }
   });
 
   testWidgets('a shared community link opens the exact story for a visitor',

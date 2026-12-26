@@ -40,6 +40,7 @@ import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
 import 'package:provider/provider.dart';
 // ignore: depend_on_referenced_packages
 import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
+import 'package:choloto/services/poster_tracking.dart';
 
 import 'support/memory_firestore.dart';
 
@@ -58,6 +59,10 @@ class _BingoShareSheet extends SharePlatform {
     expect(fileNameOverrides, ['bingo.jpg']);
     expect(files.single.mimeType, 'image/jpeg');
     expect(subject, 'Partager la carte BINGO');
+    final link = Uri.parse(text!);
+    expect(link.origin, 'https://app.choloto.com');
+    expect(link.path, '/home');
+    expect(link.queryParameters['ref'], matches(RegExp(r'^p1_[0-9a-f]{32}$')));
     expect(sharePositionOrigin?.isEmpty, isFalse);
     sheet = Completer<ShareResult>();
     posters.add(await files.single.readAsBytes());
@@ -92,6 +97,7 @@ Animation<double> _lightClock(WidgetTester tester) =>
 
 Future<void> _openShareStory(WidgetTester tester, List<String> numbers,
     {required Size size,
+    int initialTicket = 0,
     String prize = 'LOTO',
     String period = 'Soir',
     BingoReactionUpdater reactionUpdater = toggleBingoReaction}) async {
@@ -119,6 +125,7 @@ Future<void> _openShareStory(WidgetTester tester, List<String> numbers,
               builder: (context) => TextButton(
                     onPressed: () => showBingoDialog<void>(
                         context: context,
+                        initialTicket: initialTicket,
                         reactionUpdater: reactionUpdater,
                         stories: [
                           BingoStatusItem(
@@ -168,6 +175,8 @@ void main() {
   });
 
   setUpAll(() async {
+    PosterTracking.instance =
+        PosterTracking(member: () => null, send: (event, account) async {});
     await Firebase.initializeApp();
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -623,6 +632,30 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets(
+      'shared Bingo opens the requested ticket and shares the same index',
+      (tester) async {
+    await _openShareStory(tester, ['27', '107', '32'],
+        size: const Size(390, 844), initialTicket: 1);
+    expect(
+        tester
+            .widget<BingoStoryResultTicket>(find.byType(BingoStoryResultTicket))
+            .entry
+            .boul,
+        '107');
+    expect(
+        tester
+            .widget<BingoShareableStory>(find.byType(BingoShareableStory))
+            .ticket,
+        1);
+    expect(
+        tester
+            .widget<BingoStatusFrame>(find.byType(BingoStatusFrame))
+            .currentStoryIndex,
+        1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('each result is a navigable status in publication order',
       (tester) async {
     final stories = [
@@ -658,6 +691,11 @@ void main() {
       expect(tickets, findsOneWidget);
       expect(tester.widget<BingoStoryResultTicket>(tickets).entry.boul, number);
       expect(tester.widget<BingoStatusFrame>(frame).currentStoryIndex, index);
+      expect(
+          tester
+              .widget<BingoShareableStory>(find.byType(BingoShareableStory))
+              .ticket,
+          index < 2 ? index : index - 2);
       expect(tester.widget<BingoStatusFrame>(frame).storyCount, 5);
       expect(tester.widget<BingoStatusFrame>(frame).selectedReaction,
           index < 2 ? BingoReaction.positive : BingoReaction.negative);

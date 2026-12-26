@@ -555,12 +555,14 @@ class BingoStatusItem {
 class _BingoStatusDialogBody extends StatefulWidget {
   const _BingoStatusDialogBody({
     required this.stories,
+    required this.initialTicket,
     required this.storyDuration,
     required this.reactionUpdater,
     this.commentSubmitter,
   });
 
   final List<BingoStatusItem> stories;
+  final int initialTicket;
   final Duration storyDuration;
   final BingoReactionUpdater reactionUpdater;
   final BingoCommentSubmitter? commentSubmitter;
@@ -580,7 +582,11 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
   final _commentController = TextEditingController();
   late final _pages = bingoStatusPages(widget.stories.map((story) =>
       story.content == null ? story.dataStack : const <DataStackStruct>[]));
-  int _pageIndex = 0;
+  late int _pageIndex = widget.initialTicket > 0 &&
+          widget.initialTicket < _pages.length &&
+          _pages[widget.initialTicket].publication == 0
+      ? widget.initialTicket
+      : 0;
   int get _publicationIndex => _pages[_pageIndex].publication;
   var _reactionPending = false;
   int _reactionRevision = 0;
@@ -888,6 +894,8 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
             context: context,
             builder: (_) => BingoReactionDialog(
               reaction: selected,
+              bingoId: story.reference?.id,
+              ticket: _pages[pageIndex].ticket,
               result: _pages[pageIndex].result,
             ),
           );
@@ -1004,6 +1012,8 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
           BingoShareableStory(
             key: ValueKey('bingo-story-content-$index'),
             result: page.result,
+            bingoId: story.reference?.id,
+            ticket: page.ticket,
             navigationBehind: true,
             onSharingChanged: (sharing) => _setSharing(index, sharing),
           ),
@@ -1029,6 +1039,7 @@ Future<T?> showBingoDialog<T>({
   Widget? content,
   List<BingoRecord>? bingos,
   List<BingoStatusItem>? stories,
+  int initialTicket = 0,
   Duration storyDuration = bingoStatusDuration,
   BingoCommentSubmitter? commentSubmitter,
   BingoReactionUpdater reactionUpdater = toggleBingoReaction,
@@ -1065,6 +1076,7 @@ Future<T?> showBingoDialog<T>({
             backgroundColor: theme.primaryBackground,
             body: _BingoStatusDialogBody(
               stories: statusItems,
+              initialTicket: initialTicket,
               storyDuration: storyDuration,
               commentSubmitter: commentSubmitter,
               reactionUpdater: reactionUpdater,
