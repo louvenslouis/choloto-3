@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:choloto/app_state.dart';
-import 'package:choloto/services/interface_clip.dart';
 import 'package:choloto/services/interface_sounds.dart';
 import 'package:choloto/auth/base_auth_user_provider.dart';
 import 'package:choloto/autres/bingo/bingo_card_v_i_p/bingo_card_v_i_p_widget.dart';
@@ -25,18 +24,7 @@ import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 // ignore: implementation_imports
 import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
-
-class _Cue extends Fake implements InterfaceClip {
-  _Cue(this.name, this.log);
-  final String name;
-  final List<String> log;
-  @override
-  bool get ready => true;
-  @override
-  void play() => log.add(name);
-  @override
-  void dispose() {}
-}
+import 'support/navigation_audio.dart';
 
 class _SignedInUser extends Fake implements BaseAuthUser {
   @override
@@ -158,7 +146,7 @@ void main() {
           addTearDown(() => currentUser = null);
           FFAppState.reset();
           final captureKey = GlobalKey();
-          final cues = <String>[];
+          final cues = recordNavigationAudio(tester);
           final soundOn = brightness == Brightness.dark;
           final reduced = width == 320 && scale == 1;
           tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -172,7 +160,6 @@ void main() {
               value: FFAppState(),
               child: InterfaceSounds(
                 enabled: soundOn,
-                createClip: (name) => _Cue(name, cues),
                 child: RepaintBoundary(
                   key: captureKey,
                   child: MaterialApp(
@@ -310,7 +297,7 @@ void main() {
           checkFrame();
           await tester.pump(const Duration(milliseconds: 150));
           checkToggle(true);
-          expect(cues, soundOn ? ['audios/ui_vip.wav'] : isEmpty);
+          expect(cues, isEmpty);
           expect(find.byType(StackbingoWidget), findsOneWidget);
           expect(find.text(strings.getText('ch00aogu')), findsOneWidget);
           expect(find.byIcon(Icons.thumbs_up_down_outlined), findsOneWidget);
@@ -389,7 +376,7 @@ void main() {
               lessThanOrEqualTo(64));
           expect(tester.takeException(), isNull);
           checkToggle(false);
-          expect(cues, soundOn ? ['audios/ui_vip.wav'] : isEmpty);
+          expect(cues, isEmpty);
           await tester.pumpWidget(const SizedBox.shrink());
         });
       }

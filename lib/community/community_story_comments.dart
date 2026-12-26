@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '/components/public_username_builder.dart';
 
+import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
 import 'community_story_service.dart';
@@ -169,9 +171,14 @@ class _CommentsState extends State<_Comments> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
-    final s = theme.designToken.spacing;
+    final tokens = theme.designToken;
+    final s = tokens.spacing;
     final l = FFLocalizations.of(context);
     final length = _input.text.trim().runes.length;
+    final fieldBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(tokens.radius.lg),
+      borderSide: BorderSide.none,
+    );
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: FractionallySizedBox(
@@ -204,12 +211,30 @@ class _CommentsState extends State<_Comments> with WidgetsBindingObserver {
                   itemCount: _comments.length + 1,
                   itemBuilder: (context, index) {
                     if (index < _comments.length) {
+                      final comment = _comments[index];
                       return Container(
                         margin: EdgeInsets.symmetric(vertical: s.xs),
                         padding: EdgeInsets.all(s.md),
                         decoration: theme.designToken.home.panel,
-                        child:
-                            Text(_comments[index].text, style: theme.bodyLarge),
+                        child: PublicUsernameBuilder(
+                          author: comment.publicUsername,
+                          builder: (name) => Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (name != null) ...[
+                                Text(name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.labelLarge.copyWith(
+                                      color: theme.primary,
+                                      fontWeight: FontWeight.w700,
+                                    )),
+                                SizedBox(height: s.xs),
+                              ],
+                              Text(comment.text, style: theme.bodyLarge),
+                            ],
+                          ),
+                        ),
                       );
                     }
                     if (_loading) {
@@ -250,6 +275,7 @@ class _CommentsState extends State<_Comments> with WidgetsBindingObserver {
                               ? l.communityOffline
                               : l.getText('bingo_story_comment_error'),
                       style: theme.bodySmall.copyWith(color: theme.error)),
+                SizedBox(height: s.sm),
                 CommunityWritingAccess(
                     child: Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
@@ -265,6 +291,16 @@ class _CommentsState extends State<_Comments> with WidgetsBindingObserver {
                         maxLength: CommunityStoryService.maxCommentLength,
                         decoration: InputDecoration(
                             hintText: l.getText('bingo_comment_short'),
+                            hintStyle: theme.bodyLarge
+                                .copyWith(color: tokens.home.mutedText),
+                            filled: true,
+                            fillColor: theme.primaryBackground,
+                            contentPadding: EdgeInsets.symmetric(
+                                horizontal: s.md, vertical: s.sm),
+                            border: fieldBorder,
+                            focusedBorder: fieldBorder.copyWith(
+                                borderSide:
+                                    BorderSide(color: theme.primary, width: 2)),
                             counterStyle: theme.labelSmall,
                             counterText: length >
                                     CommunityStoryService.maxCommentLength
@@ -273,23 +309,30 @@ class _CommentsState extends State<_Comments> with WidgetsBindingObserver {
                         style: theme.bodyLarge,
                         onChanged: (_) => setState(() => _sendError = null),
                       )),
-                      IconButton(
-                        key: const ValueKey('community-comment-send'),
-                        tooltip: l.getText('bingo_story_comment_send'),
-                        color: theme.primary,
-                        onPressed: _sending ||
-                                length == 0 ||
-                                length > CommunityStoryService.maxCommentLength
-                            ? null
-                            : _send,
-                        icon: _sending
-                            ? const SizedBox.square(
-                                dimension: 20,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2))
-                            : const Icon(Icons.send_rounded),
+                      SizedBox(width: s.sm),
+                      Tooltip(
+                        message: l.getText('bingo_story_comment_send'),
+                        child: FlutterFlowIconButton(
+                          key: const ValueKey('community-comment-send'),
+                          buttonSize: kMinInteractiveDimension,
+                          borderRadius: tokens.radius.full,
+                          fillColor: theme.primary,
+                          disabledColor:
+                              theme.primaryText.withValues(alpha: .08),
+                          disabledIconColor: tokens.home.mutedText,
+                          showLoadingIndicator: true,
+                          onPressed: _sending ||
+                                  length == 0 ||
+                                  length >
+                                      CommunityStoryService.maxCommentLength
+                              ? null
+                              : _send,
+                          icon: Icon(Icons.arrow_upward_rounded,
+                              size: 24, color: theme.onPrimary),
+                        ),
                       ),
                     ])),
+                SizedBox(height: s.xs),
               ],
             ]),
           ),

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
-import '/services/interface_sounds.dart';
 import 'eclat_entrance.dart';
 
 enum _Shortcut { video, saints, tchala, history }
@@ -105,10 +104,7 @@ class _ShortcutButtonState extends State<_ShortcutButton> {
         child: InkWell(
           key: ValueKey('home-shortcut-${widget.shortcut.name}'),
           enableFeedback: false,
-          onTap: () {
-            InterfaceSounds.play(context, InterfaceCue.card);
-            widget.onTap();
-          },
+          onTap: widget.onTap,
           onHighlightChanged: (value) => setState(() => _pressed = value),
           borderRadius: BorderRadius.circular(tokens.radius.md),
           focusColor: widget.color.withValues(alpha: .25),

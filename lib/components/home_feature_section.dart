@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
-import '/services/interface_sounds.dart';
 import '/services/startup_images.dart';
 import 'eclat_painter.dart';
 import 'home_feature_card.dart';
@@ -158,11 +157,6 @@ class _VipHeroState extends State<_VipHero> with TickerProviderStateMixin {
           _releaseFrom * (1 - Curves.easeOutCubic.transform(_release.value));
     });
 
-  void _open() {
-    InterfaceSounds.play(context, InterfaceCue.vip);
-    widget.onTap();
-  }
-
   bool get _canTilt =>
       !MediaQuery.disableAnimationsOf(context) &&
       TickerMode.valuesOf(context).enabled;
@@ -236,7 +230,7 @@ class _VipHeroState extends State<_VipHero> with TickerProviderStateMixin {
       return Semantics(
         button: true,
         label: '$title. $action',
-        onTap: _open,
+        onTap: widget.onTap,
         excludeSemantics: true,
         child: MouseRegion(
           onExit: _rest,
@@ -346,7 +340,7 @@ class _VipHeroState extends State<_VipHero> with TickerProviderStateMixin {
                       enableFeedback: false,
                       borderRadius: radius,
                       splashColor: theme.onDecorative.withValues(alpha: .08),
-                      onTap: _open,
+                      onTap: widget.onTap,
                       child: ConstrainedBox(
                         constraints: BoxConstraints(minHeight: widget.height),
                         child: Align(

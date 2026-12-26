@@ -3,6 +3,7 @@ import '/backend/backend.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
+import '/services/public_username.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'edit_profil_texts_model.dart';
@@ -31,6 +32,7 @@ class _EditProfilTextsWidgetState extends State<EditProfilTextsWidget> {
   late EditProfilTextsModel _model;
   String? _validationMessage;
   bool _isSaving = false;
+  late final String _ownerId;
 
   bool get _isPhoneField => widget.champ == 3;
 
@@ -43,6 +45,7 @@ class _EditProfilTextsWidgetState extends State<EditProfilTextsWidget> {
   @override
   void initState() {
     super.initState();
+    _ownerId = currentUserUid;
     _model = createModel(context, () => EditProfilTextsModel());
     _model.emailTextController ??= TextEditingController(
       text: widget.initialValue ?? _currentValue(),
@@ -127,9 +130,7 @@ class _EditProfilTextsWidgetState extends State<EditProfilTextsWidget> {
 
     try {
       if (widget.champ == 1) {
-        await currentUserReference!.update(
-          createUserRecordData(displayName: valueToSave),
-        );
+        await saveProfileUsername(ownerId: _ownerId, username: valueToSave);
       } else if (widget.champ == 2) {
         await authManager.updateEmail(email: valueToSave, context: context);
       } else if (_isPhoneField) {

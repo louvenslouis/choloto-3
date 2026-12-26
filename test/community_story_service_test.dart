@@ -1,9 +1,15 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:choloto/community/community_media_preparation.dart';
 import 'package:choloto/community/community_story_service.dart';
+import 'package:choloto/support/support_audio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 final testEndpoint = Uri.parse(
     'http://localhost:8080/v1/projects/demo-choloto/databases/(default)/documents');
@@ -13,6 +19,112 @@ Matcher errorCode(String code) =>
     isA<CommunityStoryException>().having((error) => error.code, 'code', code);
 
 void main() {
+  test('legacy guest and member lists can be restored without dates', () async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final prefs = SharedPreferencesAsync();
+    final key = 'a' * 64;
+    await prefs.setStringList('community_guest_hidden_authors_v1', [key]);
+    CommunityStoryService guest() => CommunityStoryService(
+        endpoint: testEndpoint, memberToken: () async => null);
+    final local = await guest().hiddenAuthors();
+    expect(local.single.hiddenAt, isNull);
+    await guest().restoreAuthors(local);
+    expect(await guest().hiddenAuthors(), isEmpty);
+
+    final token = base64UrlEncode(utf8.encode('{"sub":"reader"}'));
+    var removed = false;
+    final member = CommunityStoryService(
+        endpoint: testEndpoint,
+        memberToken: () async => 'test.$token.test',
+        client: MockClient((request) async {
+          final body = jsonDecode(request.body);
+          if (request.url.path.endsWith(':batchGet')) {
+            expect(body['documents'].single, endsWith('/user/reader'));
+            expect(body['mask']['fieldPaths'],
+                ['community_hidden_authors', 'community_hidden_at']);
+            return http.Response(
+                jsonEncode([
+                  {
+                    'found': {
+                      'updateTime': '2026-01-02T00:00:00Z',
+                      'fields': {
+                        'community_hidden_authors': {
+                          'arrayValue': {
+                            'values': [
+                              {'stringValue': key}
+                            ]
+                          }
+                        },
+                      },
+                    },
+                    'readTime': '2026-01-02T00:01:00Z'
+                  }
+                ]),
+                200);
+          }
+          final write = body['writes'].single;
+          expect(write['currentDocument']['exists'], true);
+          expect(write['update']['name'], endsWith('/user/reader'));
+          expect(
+              write['updateTransforms']
+                  .single['removeAllFromArray']['values']
+                  .single['stringValue'],
+              key);
+          removed = true;
+          return http.Response('{}', 200);
+        }));
+    final old = await member.hiddenAuthors();
+    expect(old.single.hiddenAt, isNull);
+    await member.restoreAuthors(old);
+    expect(removed, isTrue);
+  });
+
+  test('voice sends once in a format supported by the media endpoint',
+      () async {
+    final url = Uri.parse('http://localhost:5001/communityMedia');
+    final token = base64UrlEncode(utf8.encode('{"sub":"owner"}'));
+    final wav = SupportAudio.fromPcm(Uint8List(16000)).bytes;
+    final compressed = compressCommunityVoice(wav)!;
+    for (final capability in [204, 405, null]) {
+      final requests = <String>[];
+      final service = CommunityStoryService(
+          endpoint: testEndpoint,
+          mediaEndpoint: url,
+          memberToken: () async => 'test.$token.test',
+          client: MockClient((request) async {
+            if (request.url.path.endsWith(':batchGet')) {
+              expect(request.body, contains('communityBans/owner'));
+              requests.add('ban');
+              return http.Response(
+                  '[{"readTime":"2026-01-01T00:00:00Z"}]', 200);
+            }
+            requests.add(request.method);
+            if (request.method == 'HEAD') {
+              expect(request.url.queryParameters['voice'], 'gzip');
+              expect(request.bodyBytes, isEmpty);
+              if (capability == null) throw http.ClientException('offline');
+              return http.Response('', capability);
+            }
+            expect(request.url, url);
+            final gzip = capability == 204;
+            expect(request.headers['Content-Type'],
+                gzip ? 'application/gzip' : 'audio/wav');
+            expect(request.bodyBytes, orderedEquals(gzip ? compressed : wav));
+            return http.Response('{"code":"unavailable"}', 503);
+          }));
+      await expectLater(
+          service.publishMedia('',
+              media: CommunityMedia.voice,
+              bytes: wav,
+              compressedVoice: compressed,
+              language: 'fr',
+              requestId: CommunityStoryService.newRequestId()),
+          throwsA(errorCode('unavailable')));
+      expect(requests, ['ban', 'HEAD', 'POST']);
+    }
+  });
+
   test(
       'guest identity is canonical, shared between concurrent actions and restored',
       () async {
@@ -101,7 +213,82 @@ void main() {
     created = created.add(const Duration(seconds: 10));
     final post = (await service.list()).items.single;
     expect(post.text, 'Anonyme');
+    expect(post.canHideAuthor, isFalse);
+    await expectLater(
+        service.hideAuthor(post), throwsA(errorCode('invalid-argument')));
     expect(post.remaining.inMilliseconds, inInclusiveRange(1, 10000));
+  });
+
+  test('a fully hidden page advances to the next author without guest writes',
+      () async {
+    const now = '2026-05-01T12:00:00Z';
+    final base = '${testEndpoint.path.substring(4)}/communityFeed';
+    final ids = List.generate(31, (i) => i.toRadixString(16).padLeft(64, '0'));
+    final cursors = <String?>[];
+    Map<String, dynamic> document(String name, Map<String, dynamic> fields) =>
+        {'name': name, 'updateTime': now, 'fields': fields};
+    Map<String, dynamic> root(String id) => document('$base/$id', {
+          'createdAt': {'timestampValue': now},
+          'removed': {'booleanValue': false},
+        });
+    final service = CommunityStoryService(
+      endpoint: testEndpoint,
+      guestIdentity: CommunityGuestIdentity(
+          read: () async => throw StateError('private mode'),
+          write: (_) async => throw StateError('private mode')),
+      memberToken: () async => null,
+      client: MockClient((request) async {
+        final body = jsonDecode(request.body);
+        final path = request.url.path;
+        http.Response result(List rows) => http.Response(jsonEncode(rows), 200);
+        if (path.endsWith(':runQuery')) {
+          final cursor = body['structuredQuery']['startAt']?['values'][1]
+              ['referenceValue'];
+          cursors.add(cursor as String?);
+          expect(cursors.length, lessThanOrEqualTo(2));
+          return result([
+            for (final id in cursor == null ? ids : [ids.last])
+              {'readTime': now, 'document': root(id)},
+          ]);
+        }
+        if (path.endsWith(':runAggregationQuery')) {
+          return result([
+            {
+              'result': {
+                'aggregateFields': {
+                  'total': {'integerValue': '0'}
+                }
+              }
+            }
+          ]);
+        }
+        expect(path, endsWith(':batchGet'));
+        final name = body['documents'].single as String;
+        expect(name, startsWith('$base/'));
+        final id = name.substring(base.length + 1).split('/').first;
+        return result([
+          {
+            'readTime': now,
+            if (name.endsWith('/body/post'))
+              'found': document(name, {
+                'uid': {'stringValue': id == ids.last ? 'other' : 'same'},
+                'text': {'stringValue': 'Identical text'},
+              })
+            else if (name.contains('/likes/'))
+              'missing': name
+            else
+              'found': root(id),
+          }
+        ]);
+      }),
+    );
+    final target = (await service.get(ids.first))!;
+    await service.hideAuthor(target);
+    expect(await service.get(ids[2]), isNull);
+    final page = await service.list();
+    expect(cursors, [null, '$base/${ids[29]}']);
+    expect(page.items.single.id, ids.last);
+    expect(page.nextCursor, isNull);
   });
 
   test('guests cannot publish or comment and storage errors are recoverable',

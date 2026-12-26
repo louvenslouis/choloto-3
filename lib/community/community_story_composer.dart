@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 
 import '/flutter_flow/flutter_flow_icon_button.dart';
@@ -14,6 +15,7 @@ import '/support/support_audio.dart';
 import '/support/support_audio_player.dart';
 import '/support/support_text.dart';
 import '/support/support_voice_recorder.dart';
+import 'community_media_preparation.dart';
 import 'community_story_media.dart';
 import 'community_writing_access.dart';
 import 'community_story_service.dart';
@@ -86,7 +88,12 @@ class _CommunityStoryComposerState extends State<_CommunityStoryComposer>
   SupportVoiceRecorder? _recorder;
   Timer? _recordingTimer;
   int _seconds = 0;
-  ({CommunityMedia type, Uint8List bytes, int? durationMs})? _attachment;
+  ({
+    CommunityMedia type,
+    Uint8List bytes,
+    Uint8List? compressedVoice,
+    int? durationMs,
+  })? _attachment;
 
   bool get _recording => _recordingTimer != null;
   CommunityMedia? get _media => _attachment?.type ?? widget.original?.media;
@@ -155,10 +162,15 @@ class _CommunityStoryComposerState extends State<_CommunityStoryComposer>
       _errorCode = null;
     });
     try {
-      final image = await pickPreparedPrivateImage(pickImage: widget.pickImage);
+      final image = await pickPreparedPrivateImage(
+          pickImage: widget.pickImage, prepare: prepareCommunityImage);
       if (mounted && image != null) {
-        setState(() => _attachment =
-            (type: CommunityMedia.image, bytes: image, durationMs: null));
+        setState(() => _attachment = (
+              type: CommunityMedia.image,
+              bytes: image,
+              compressedVoice: null,
+              durationMs: null
+            ));
       }
     } catch (_) {
       if (mounted) setState(() => _errorCode = 'imageError');
@@ -216,10 +228,15 @@ class _CommunityStoryComposerState extends State<_CommunityStoryComposer>
         await _recorder!.cancel();
       } else {
         final audio = await _recorder!.stop();
+        if (!mounted) return;
+        // Keep the recording available even if compression fails.
+        final compressed = await compute(compressCommunityVoice, audio.bytes)
+            .catchError((Object _) => null);
         if (mounted) {
           setState(() => _attachment = (
                 type: CommunityMedia.voice,
                 bytes: audio.bytes,
+                compressedVoice: compressed,
                 durationMs: audio.durationMs
               ));
         }
@@ -265,6 +282,7 @@ class _CommunityStoryComposerState extends State<_CommunityStoryComposer>
         post = await widget.service.publishMedia(text,
             media: attachment.type,
             bytes: attachment.bytes,
+            compressedVoice: attachment.compressedVoice,
             language: FFLocalizations.of(context).languageCode,
             requestId: _requestId);
       } else {
@@ -373,9 +391,9 @@ class _CommunityStoryComposerState extends State<_CommunityStoryComposer>
                           crText: 'Ajoute yon lejann…',
                         )
                       : l.getVariableText(
-                          frText: 'Votre statut anonyme…',
-                          crText: 'Estati anonim ou…',
-                          enText: 'Your anonymous status…',
+                          frText: 'Votre statut…',
+                          crText: 'Estati ou…',
+                          enText: 'Your status…',
                         ),
                 ),
                 onChanged: (_) => setState(() => _errorCode = null),

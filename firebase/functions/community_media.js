@@ -1,17 +1,19 @@
 const {createHash} = require("node:crypto");
+const {gunzipSync} = require("node:zlib");
 const {Timestamp} = require("firebase-admin/firestore");
 const {lifetime} = require("./community_retention");
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const postPattern = /^[a-f0-9]{64}$/;
 const types = {image: "image/jpeg", voice: "audio/wav"};
+const maxVoiceBytes = 480044;
 
 // The app converts JPEG/PNG to a still JPEG without EXIF and records mono PCM.
 // Bound dimensions before exposing any file to the public viewer.
 function mediaType(bytes, type) {
   if (!Buffer.isBuffer(bytes)) return null;
   const n = bytes.length;
-  if (type === types.voice && n >= 60 && n <= 480044 && n % 2 === 0 &&
+  if (type === types.voice && n >= 60 && n <= maxVoiceBytes && n % 2 === 0 &&
       bytes.toString("latin1", 0, 4) === "RIFF" && bytes.readUInt32LE(4) === n - 8 &&
       bytes.toString("latin1", 8, 16) === "WAVEfmt " && bytes.readUInt32LE(16) === 16 &&
       bytes.readUInt16LE(20) === 1 && bytes.readUInt16LE(22) === 1 &&
@@ -70,8 +72,22 @@ function createCommunityMedia({firestore: db, bucket, auth, clock = Date.now}) {
     const encoded = req.get("X-Community-Caption") || "";
     const caption = Buffer.from(encoded, "base64").toString("utf8");
     const text = caption.trim();
-    const bytes = req.rawBody;
-    const media = mediaType(bytes, req.get("Content-Type"));
+    const type = req.get("Content-Type");
+    const compressed = type === "application/gzip";
+    let bytes = req.rawBody;
+    // Only accept a bounded WAV inside gzip. Hash and time the original PCM
+    // so a retry from a client sending plain WAV remains the same post.
+    if (compressed) {
+      if (!Buffer.isBuffer(bytes) || bytes.length > maxVoiceBytes) {
+        throw new MediaError(400, "invalid-argument");
+      }
+      try {
+        bytes = gunzipSync(bytes, {maxOutputLength: maxVoiceBytes});
+      } catch {
+        throw new MediaError(400, "invalid-argument");
+      }
+    }
+    const media = mediaType(bytes, compressed ? types.voice : type);
     if (!media || !/^[a-zA-Z0-9_-]{16,80}$/.test(requestId) ||
         Buffer.from(caption).toString("base64") !== encoded || Array.from(text).length > 500) {
       throw new MediaError(400, "invalid-argument");
@@ -108,6 +124,7 @@ function createCommunityMedia({firestore: db, bucket, auth, clock = Date.now}) {
 
     await file(id, job.id, media).save(bytes, {
       resumable: false,
+      gzip: compressed,
       metadata: {contentType: types[media], cacheControl: "private, no-store"},
       preconditionOpts: {ifGenerationMatch: 0},
     });
@@ -132,15 +149,21 @@ function createCommunityMedia({firestore: db, bucket, auth, clock = Date.now}) {
     return id;
   }
 
-  async function read(id, res) {
+  async function read(req, res) {
+    const id = req.query.id;
     if (typeof id !== "string" || !postPattern.test(id)) unavailable();
     const [root, content] = await db.getAll(post(id), body(id));
     if (!content.exists || root.get("removed") !== false) unavailable();
     const expires = root.get("createdAt").toMillis() + lifetime;
     if (clock() >= expires) unavailable();
     const {media, mediaId} = content.data();
-    const [bytes] = await file(id, mediaId, media).download();
+    // Legacy readers always receive WAV. New readers can keep the stored
+    // representation on the wire and let their HTTP client decompress it.
+    const gzip = media === "voice" && req.query.voice === "gzip" &&
+      req.get("Accept-Encoding") && req.acceptsEncodings("gzip", "identity") === "gzip";
+    const [bytes] = await file(id, mediaId, media).download({decompress: !gzip});
     if (clock() >= expires) unavailable();
+    if (gzip && bytes[0] === 0x1f && bytes[1] === 0x8b) res.set("Content-Encoding", "gzip");
     res.type(types[media]).send(bytes);
   }
 
@@ -149,14 +172,15 @@ function createCommunityMedia({firestore: db, bucket, auth, clock = Date.now}) {
   async function http(req, res) {
     res.set({
       "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Request-Id, X-Community-Caption, Accept-Language",
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     });
     try {
       if (req.method === "OPTIONS") return res.status(204).end();
-      if (req.method === "GET") return await read(req.query.id, res);
+      if (req.method === "HEAD" && req.query.voice === "gzip") return res.status(204).end();
+      if (req.method === "GET") return await read(req, res);
       if (req.method === "POST") return res.json({id: await publish(req)});
       return res.status(405).end();
     } catch (error) {

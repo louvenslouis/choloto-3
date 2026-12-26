@@ -1,7 +1,7 @@
 /assets/assets/images/*
   Cache-Control: public, max-age=86400
 
-/assets/assets/audios/bingo_confetti.wav
+/assets/assets/audios/bingo_fanfare.mp3
   Cache-Control: public, max-age=86400
 
 /assets/assets/jsons/Confetti.json

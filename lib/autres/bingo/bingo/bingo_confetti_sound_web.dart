@@ -19,7 +19,7 @@ class BingoConfettiSound {
       _audio.onerror = ((web.Event _) => _finishPreparation()).toJS;
       _audio.preload = 'auto';
       _audio.src =
-          ui_web.assetManager.getAssetUrl('assets/audios/bingo_confetti.wav');
+          ui_web.assetManager.getAssetUrl('assets/audios/bingo_fanfare.mp3');
       _audio.load();
     }
     return _prepared.future;

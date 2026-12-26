@@ -8,8 +8,11 @@ d’accès au bucket n’est nécessaire pour les médias.
 
 ## Publication et lecture
 
-1. Le client prépare un JPEG sans EXIF à partir d’un JPEG ou PNG, ou enregistre
-   un WAV mono de 30 secondes au maximum. Le média reste local jusqu’à l’envoi.
+1. Dès la sélection d’un JPEG ou PNG, le client prépare un JPEG sans EXIF
+   de 1 280 pixels au plus sur le grand côté et de 240 000 octets maximum.
+   L’aperçu et l’envoi utilisent le même fichier. À l’arrêt d’un vocal, le
+   client compresse le WAV mono de 30 secondes maximum en gzip sans perte.
+   Le média reste local jusqu’à l’envoi.
 2. `communityMedia` reçoit les octets par POST, contrôle le jeton Firebase,
    la suspension, le format et la taille. Chaque tentative possède son propre
    fichier sous `communityMedia/{post}/{mediaId}.jpg` ou `.wav`. Un document
@@ -21,10 +24,26 @@ d’accès au bucket n’est nécessaire pour les médias.
    rejouée conserve le statut et son échéance. Les anciens clients affichent
    la légende ou le libellé de remplacement. Les réactions, commentaires,
    signalements et suppressions utilisent les chemins existants.
-4. Le GET de `communityMedia` reçoit uniquement l’identifiant du statut.
+4. Le GET de `communityMedia` identifie le média par l’identifiant du statut.
    Il vérifie sa disponibilité avant de servir les octets aux lecteurs, invités
    compris. Le partage transmet le lien du statut. Le client ne reçoit aucun
    lien permanent vers le bucket.
+
+### Compatibilité des vocaux
+
+Quand gzip réduit la taille, le client vérifie la prise en charge avec
+`HEAD ?voice=gzip` avant l’envoi. Seule une réponse 204 active le POST
+`application/gzip`. Sinon, l’envoi reste en `audio/wav`.
+La fonction limite le fichier compressé et le résultat de la décompression
+à 480 044 octets. La validation du format, la durée et la détection des
+doublons reposent toujours sur le WAV d’origine.
+
+Les envois compressés conservent le chemin `.wav` avec un encodage gzip dans
+Storage. Le lecteur demande `voice=gzip` en plus de l’identifiant du vocal.
+Si le client HTTP accepte gzip et que le fichier est compressé, il le reçoit
+avec `Content-Encoding: gzip`. Les anciens lecteurs reçoivent le WAV habituel.
+Une mise à jour de la seule fonction `communityMedia` suffit pour activer
+ce mode. Les règles et le nettoyage des médias restent identiques.
 
 ## Expiration et suppression
 

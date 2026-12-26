@@ -3,6 +3,58 @@ import 'package:flutter/material.dart';
 import '/flutter_flow/internationalization.dart';
 
 extension CommunityStoryMessages on FFLocalizations {
+  String get hideAuthor => getVariableText(
+      frText: 'Ne plus voir les publications de cette personne',
+      enText: 'Hide posts from this person',
+      crText: 'Pa montre m piblikasyon moun sa a ankò');
+
+  String get confirmHideAuthor => getVariableText(
+      frText: 'Masquer les publications de cette personne ?',
+      enText: 'Hide posts from this person?',
+      crText: 'Kache piblikasyon moun sa a yo?');
+
+  String get hidePosts =>
+      getVariableText(frText: 'Masquer', enText: 'Hide', crText: 'Kache');
+
+  String get hiddenPeople => getVariableText(
+      frText: 'Personnes masquées',
+      enText: 'Hidden people',
+      crText: 'Moun ou kache');
+  String get nobodyHidden => getVariableText(
+      frText: 'Aucune personne masquée',
+      enText: 'No one hidden',
+      crText: 'Ou pa kache pèsonn');
+  String get hiddenDateUnknown => getVariableText(
+      frText: 'Date inconnue', enText: 'Unknown date', crText: 'Dat enkoni');
+  String get showPosts => getVariableText(
+      frText: 'Réafficher', enText: 'Unhide', crText: 'Montre ankò');
+  String get showAllPosts => getVariableText(
+      frText: 'Tout réafficher',
+      enText: 'Unhide all',
+      crText: 'Montre tout ankò');
+  String get confirmShowAll => getVariableText(
+      frText: 'Réafficher toutes les publications masquées ?',
+      enText: 'Unhide all hidden posts?',
+      crText: 'Montre tout piblikasyon ou te kache yo ankò?');
+  String get postsHidden => getVariableText(
+      frText: 'Publications masquées',
+      enText: 'Posts hidden',
+      crText: 'Piblikasyon yo kache');
+  String get undoHide =>
+      getVariableText(frText: 'Annuler', enText: 'Undo', crText: 'Anile');
+
+  String communityCommentAction(int count) {
+    if (count == 0) {
+      return getVariableText(
+          frText: 'Commenter', enText: 'Comment', crText: 'Kòmante');
+    }
+    return getVariableText(
+      frText: count == 1 ? '1 commentaire' : '$count commentaires',
+      enText: count == 1 ? '1 comment' : '$count comments',
+      crText: '$count kòmantè',
+    );
+  }
+
   String suspended(BuildContext context, DateTime until) {
     final material = MaterialLocalizations.of(context);
     final local = until.toLocal();

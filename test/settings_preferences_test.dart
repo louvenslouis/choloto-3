@@ -13,6 +13,7 @@ import 'package:firebase_auth_platform_interface/firebase_auth_platform_interfac
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:choloto/settings/device_preferences.dart';
+import 'package:choloto/services/public_username.dart';
 import 'package:choloto/main.dart' show MyApp;
 import 'package:choloto/settings/parametres/parametres_widget.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -94,6 +95,55 @@ void main() {
         buildSignature: '');
   });
 
+  test('username visibility follows the account and renames atomically',
+      () async {
+    final previous = currentUser;
+    addTearDown(() => currentUser = previous);
+    currentUser = _NamedMember();
+    final db = MemoryFirestore();
+    const profile = 'user/member';
+    const public = 'publicUsernames/member';
+    Future<void> save(String name, {bool? visible}) => saveProfileUsername(
+        ownerId: 'member', username: name, visible: visible, firestore: db);
+    await expectLater(save('Marie', visible: true), throwsStateError);
+    expect(db.rows, isEmpty);
+    for (final uid in [null, 'member']) {
+      db.rows[profile] = {
+        if (uid != null) 'uid': uid,
+        'display_name': 'Marie',
+        'email': 'private@example.com',
+      };
+      await save('Marie Jean');
+      expect(db.rows[public], isNull);
+      await expectLater(save('Marie', visible: true), throwsStateError);
+      await save('Marie Jean', visible: true);
+      expect(db.rows[public], {'username': 'Marie Jean'});
+      expect(db.rows[profile]!['show_username'], isTrue);
+      await save('Marie J');
+      expect(db.rows[public], {'username': 'Marie J'});
+      await save('Marie J', visible: false);
+      expect(db.rows[public], isNull);
+      await save('Marie');
+      expect(db.rows[public], isNull);
+      await save('Marie', visible: true);
+      await save('');
+      expect(db.rows[public], isNull);
+      expect(db.rows[profile], {
+        if (uid != null) 'uid': uid,
+        'display_name': '',
+        'email': 'private@example.com',
+        'show_username': false,
+      });
+      await expectLater(save('', visible: true), throwsStateError);
+    }
+    db.rows[profile]!['uid'] = 'other';
+    await expectLater(save('Other'), throwsStateError);
+    currentUser = null;
+    db.reads.clear();
+    await expectLater(save('Marie'), throwsStateError);
+    expect(db.reads, isEmpty);
+  });
+
   test('ages 18 through 100 are inclusive and change on the birthday', () {
     final today = DateTime(2026, 11, 28);
     for (final entry in {
@@ -170,6 +220,32 @@ void main() {
   }
 
   testWidgets(
+      'a missing username opens the editor without enabling publication',
+      (tester) async {
+    final ref = _ProfileReference('user/member');
+    currentUser = _NamedMember();
+    currentUserDocument = UserRecord.getDocumentFromData({}, ref);
+    addTearDown(() {
+      currentUser = null;
+      currentUserDocument = null;
+    });
+    await open(tester, 'fr', 320, Brightness.dark);
+    final toggle = find.byKey(const ValueKey('settings-show-username'));
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    final editor = tester
+        .widget<EditProfilTextsWidget>(find.byType(EditProfilTextsWidget));
+    expect(editor.champ, 1);
+    expect(editor.initialValue, isEmpty);
+    Navigator.of(tester.element(find.byType(EditProfilTextsWidget))).pop();
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    expect(ref.writes, isEmpty);
+  });
+
+  testWidgets(
       'members see their profile and subscription even without an email',
       (tester) async {
     currentUser = _PhoneMember();
@@ -229,6 +305,8 @@ void main() {
           final ref = _ProfileReference('user/member');
           currentUser = _PhoneMember();
           currentUserDocument = UserRecord.getDocumentFromData({
+            'display_name': 'Marie Jean',
+            if (brightness == Brightness.light) 'show_username': true,
             'birthday': DateTime.utc(2000, 2, 29, 12),
             'web_push_preferences': {'assistant_reply': false},
           }, ref);
@@ -238,6 +316,18 @@ void main() {
           });
           await open(tester, lang, width, brightness);
           final t = FFLocalizations(Locale(lang)).getText;
+          final visibility =
+              find.byKey(const ValueKey('settings-show-username'));
+          expect(tester.widget<SwitchListTile>(visibility).value,
+              brightness == Brightness.light);
+          expect(find.text(t('settings_show_username')), findsOneWidget);
+          expect(find.text('Marie Jean'), findsOneWidget);
+          expect(
+              find.text(FFLocalizations(Locale(lang)).getVariableText(
+                  frText: 'Personnes masquées',
+                  enText: 'Hidden people',
+                  crText: 'Moun ou kache')),
+              findsOneWidget);
           Future<void> tap(Finder finder) async {
             await tester.ensureVisible(finder);
             await tester.tap(finder);
@@ -349,7 +439,11 @@ void main() {
             (tester) async {
           await open(tester, lang, width, brightness);
           final t = FFLocalizations(Locale(lang)).getText;
+          expect(find.byKey(const ValueKey('settings-hidden-authors')),
+              findsOneWidget);
           expect(find.text(t('settings_sounds')), findsOneWidget);
+          expect(find.byKey(const ValueKey('settings-show-username')),
+              findsNothing);
           final pref = tester.getTopLeft(find.text(t('settings_preferences')));
           final account = tester.getTopLeft(find.text(t('settings_account')));
           if (width == 320) {

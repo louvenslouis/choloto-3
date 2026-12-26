@@ -325,6 +325,11 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'en': "Extra large",
       'cr': "Gwo anpil",
     },
+    'settings_show_username': {
+      'fr': 'Afficher mon nom d’utilisateur',
+      'cr': 'Montre non itilizatè mwen',
+      'en': 'Show my username',
+    },
     'settings_sounds': {
       'fr': 'Effets sonores',
       'en': 'Sound effects',
@@ -1949,11 +1954,6 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'fr': 'Commentaires du BINGO',
       'cr': 'Kòmantè Bingo a',
       'en': 'Bingo comments',
-    },
-    'bingo_comments_anonymous': {
-      'fr': 'Les auteurs restent anonymes.',
-      'cr': 'Non moun yo rete anonim.',
-      'en': 'Authors remain anonymous.',
     },
     'bingo_comments_load_error': {
       'fr': 'Impossible de charger les commentaires.',

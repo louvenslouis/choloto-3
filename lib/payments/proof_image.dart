@@ -10,6 +10,7 @@ import 'payment_request.dart';
 /// proofs and other private image attachments.
 Future<Uint8List?> pickPreparedPrivateImage({
   Future<Uint8List?> Function()? pickImage,
+  Uint8List Function(Uint8List) prepare = preparePaymentProof,
 }) async {
   Uint8List? bytes;
   if (pickImage != null) {
@@ -37,12 +38,16 @@ Future<Uint8List?> pickPreparedPrivateImage({
     bytes = buffer.takeBytes();
   }
   if (bytes == null) return null;
-  return compute(preparePaymentProof, bytes);
+  return compute(prepare, bytes);
 }
 
 /// Decode only still JPEG/PNG images. Re-encoding strips private EXIF metadata.
 /// Header limits avoid allocating unbounded bitmaps for a small compressed file.
-Uint8List preparePaymentProof(Uint8List bytes) {
+img.Image decodePrivateImage(
+  Uint8List bytes, {
+  required int maxSide,
+  img.Interpolation interpolation = img.Interpolation.nearest,
+}) {
   if (bytes.isEmpty || bytes.length > 12 * 1024 * 1024) {
     throw const FormatException('image-size');
   }
@@ -72,17 +77,22 @@ Uint8List preparePaymentProof(Uint8List bytes) {
   final decoded = decoder.decodeFrame(0);
   if (decoded == null) throw const FormatException('image-format');
   var picture = img.bakeOrientation(decoded);
-  if (picture.width > 1600 || picture.height > 1600) {
+  if (picture.width > maxSide || picture.height > maxSide) {
     picture = img.copyResize(picture,
-        width: picture.width >= picture.height ? 1600 : null,
-        height: picture.height > picture.width ? 1600 : null);
+        width: picture.width >= picture.height ? maxSide : null,
+        height: picture.height > picture.width ? maxSide : null,
+        interpolation: interpolation);
   }
   // Copy pixels into a fresh image to drop EXIF/GPS and embedded thumbnails.
-  picture = img.Image.fromBytes(
+  return img.Image.fromBytes(
       width: picture.width,
       height: picture.height,
       bytes: picture.getBytes(order: img.ChannelOrder.rgb).buffer,
       numChannels: 3);
+}
+
+Uint8List preparePaymentProof(Uint8List bytes) {
+  final picture = decodePrivateImage(bytes, maxSide: 1600);
   for (final quality in [88, 78, 65, 50]) {
     final encoded = img.encodeJpg(picture, quality: quality);
     if (encoded.length <= maxProofBytes) return encoded;

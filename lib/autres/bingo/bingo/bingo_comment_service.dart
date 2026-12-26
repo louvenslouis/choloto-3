@@ -1,6 +1,7 @@
 import '/app_state.dart';
 import '/auth/firebase_auth/auth_util.dart';
 import '/backend/backend.dart';
+import '/services/public_username.dart';
 import 'package:uuid/uuid.dart';
 
 const bingoCommentMaxLength = 500;
@@ -32,6 +33,7 @@ class BingoPublicComment {
   const BingoPublicComment({
     required this.id,
     required this.userId,
+    this.publicUsername,
     required this.text,
     required this.createdAt,
     required this.updatedAt,
@@ -44,6 +46,7 @@ class BingoPublicComment {
 
   final String id;
   final String userId;
+  final PublicUsername? publicUsername;
   final String text;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -65,6 +68,7 @@ class BingoPublicComment {
       BingoPublicComment(
         id: id,
         userId: userId,
+        publicUsername: publicUsername,
         text: text,
         createdAt: createdAt,
         updatedAt: updatedAt,
@@ -99,6 +103,7 @@ BingoPublicComment? parseBingoPublicComment({
   return BingoPublicComment(
     id: id,
     userId: data['user'] is String ? (data['user'] as String).trim() : '',
+    publicUsername: PublicUsername.forUser(data['user']),
     text: text,
     createdAt: _dateTimeValue(data['createdAt']),
     updatedAt: _dateTimeValue(data['updatedAt']),

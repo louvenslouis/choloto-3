@@ -24,7 +24,7 @@ class BingoConfettiSound {
         iOS: AudioContextIOS(category: AVAudioSessionCategory.ambient),
       ));
       if (_closed) return;
-      await _player.setSource(AssetSource('audios/bingo_confetti.wav'));
+      await _player.setSource(AssetSource('audios/bingo_fanfare.mp3'));
       _ready = true;
     } on Exception {
       // Devices without audio still show the celebration.

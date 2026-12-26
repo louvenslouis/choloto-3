@@ -6,11 +6,13 @@ import '/flutter_flow/internationalization.dart';
 class StoryCommentButton extends StatelessWidget {
   const StoryCommentButton(
       {super.key,
+      this.label,
       required this.onTap,
       required this.surfaceKey,
       required this.actionKey});
 
   final VoidCallback? onTap;
+  final String? label;
   final Key surfaceKey;
   final Key actionKey;
 
@@ -19,7 +21,7 @@ class StoryCommentButton extends StatelessWidget {
     final theme = FlutterFlowTheme.of(context);
     final tokens = theme.designToken;
     final commentHint =
-        FFLocalizations.of(context).getText('bingo_comment_short');
+        label ?? FFLocalizations.of(context).getText('bingo_comment_short');
     return Material(
       key: surfaceKey,
       color: theme.primaryBackground,
@@ -34,6 +36,7 @@ class StoryCommentButton extends StatelessWidget {
         ),
         child: InkWell(
           key: actionKey,
+          enableFeedback: false,
           onTap: onTap,
           child: ConstrainedBox(
             constraints:

@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 // The font manifest override keeps visual checks offline.
 // ignore: implementation_imports
 import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
+import 'support/username_fixture.dart';
 
 class _FontManifest extends Fake implements AssetManifest {
   @override
@@ -74,11 +75,12 @@ Widget _app({
                   )),
         ));
 
-List<BingoPublicComment> _comments() => [
+List<BingoPublicComment> _comments([TestUsername? writer]) => [
       for (var i = 0; i < 8; i++)
         BingoPublicComment(
           id: 'comment-$i',
           userId: 'member-$i',
+          publicUsername: i == 0 ? writer : null,
           text: i == 0
               ? 'Mwen te genyen avèk nou! Mèsi CHOLOTO.'
               : 'Merci pour les numéros et les conseils. Bonne chance à toute la communauté !',
@@ -147,11 +149,13 @@ void main() {
           addTearDown(tester.view.resetDevicePixelRatio);
           addTearDown(tester.view.resetViewInsets);
           final controller = TextEditingController();
+          final writer = TestUsername();
+          addTearDown(writer.changes.close);
           await tester.pumpWidget(_app(
               controller: controller,
               language: language,
               brightness: brightness,
-              loader: () async => _comments(),
+              loader: () async => _comments(writer),
               submitter: (_) async => true));
           await tester.pumpAndSettle();
           await tester.tap(find.text('Open'));
@@ -180,6 +184,14 @@ void main() {
           expect(tester.takeException(), isNull);
           final name = '$language-${brightness.name}-${size.width.toInt()}';
           await _capture(tester, name);
+          writer.changes.add('Marie Jean');
+          await tester.pumpAndSettle();
+          expect(find.text('Marie Jean'), findsOneWidget);
+          expect(find.text('member-0'), findsNothing);
+          await _capture(tester, 'public-$name');
+          writer.changes.add(null);
+          await tester.pumpAndSettle();
+          expect(find.text('Marie Jean'), findsNothing);
           await tester.enterText(
               find.byKey(const ValueKey('bingo-story-comment-field')),
               'Bravo CHOLOTO');

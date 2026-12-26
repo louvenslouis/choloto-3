@@ -64,6 +64,7 @@ class HomeStoryBubble extends StatelessWidget {
         type: MaterialType.transparency,
         child: InkWell(
           key: ValueKey('$id-button'),
+          enableFeedback: false,
           onTap: onTap,
           customBorder: const CircleBorder(),
           child: Padding(

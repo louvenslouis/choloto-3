@@ -623,6 +623,27 @@ service cloud.firestore {
       allow delete: if signedIn() && request.auth.uid == userId;
     }
 
+    // Optional public name for existing and future posts and comments.
+    // Never expose /user or allow a public list of accounts. An old client
+    // editing/deleting its profile must also invalidate an obsolete name.
+    match /publicUsernames/{userId} {
+      function profile() {
+        return /databases/$(database)/documents/user/$(userId);
+      }
+      function matchesProfile(name, account) {
+        return name.keys().hasOnly(['username']) &&
+            name.username is string && name.username.matches('.*[^\\s].*') &&
+            account.get('uid', userId) == userId &&
+            account.get('show_username', false) == true &&
+            name.username == account.display_name;
+      }
+      allow get: if resource == null ||
+          matchesProfile(resource.data, get(profile()).data);
+      allow create, update: if communityMember() && request.auth.uid == userId &&
+          matchesProfile(request.resource.data, getAfter(profile()).data);
+      allow delete: if communityMember() && request.auth.uid == userId;
+    }
+
     match /user/{userId}/webPushTokens/{tokenId} {
       allow read: if signedIn() &&
           (request.auth.uid == userId || isAdmin());

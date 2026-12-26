@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {createRequire} from "node:module";
 import {readFile} from "node:fs/promises";
 import {setTimeout as delay} from "node:timers/promises";
+import {gzipSync} from "node:zlib";
 
 const projectId = "demo-choloto";
 assert.equal(process.env.GCLOUD_PROJECT, projectId);
@@ -48,10 +49,14 @@ async function check(response, expected) {
 const create = async (...args) => (await (await check(post(...args), 200)).json()).id;
 const request = "stable-request-id-1234";
 await check(fetch(endpoint, {method: "OPTIONS"}), 204);
+await check(fetch(endpoint + "?voice=gzip", {method: "HEAD"}), 204);
 for (const actor of [null, anonymous, {idToken: "invalid"}]) await check(post(actor, request), 401);
 await check(get("a".repeat(64)), 404);
 await check(post(owner, request, "", Buffer.from("invalid")), 400);
 await check(post(owner, request, "", jpg, "audio/wav"), 400);
+await check(post(owner, request, "", jpg, "application/gzip"), 400);
+await check(post(owner, request, "", gzipSync(jpg), "application/gzip"), 400);
+await check(post(owner, request, "", gzipSync(Buffer.alloc(480045)), "application/gzip"), 400);
 await check(post(owner, request, "a".repeat(501)), 400);
 const ban = db.doc("communityBans/" + other.localId);
 await ban.set({until: new Date(Date.now() + 3600000)});
@@ -133,5 +138,54 @@ await orphanFile.save(jpg, {resumable: false});
 await expireCommunityMedia.run({});
 assert.equal((await orphanFile.exists())[0], false);
 assert.equal((await orphan.get()).exists, false);
+
+// A compressed upload and a legacy WAV retry must identify the same recording.
+const wav = Buffer.alloc(16044);
+wav.write("RIFF");
+wav.writeUInt32LE(wav.length - 8, 4);
+wav.write("WAVEfmt ", 8);
+wav.writeUInt32LE(16, 16);
+wav.writeUInt16LE(1, 20);
+wav.writeUInt16LE(1, 22);
+wav.writeUInt32LE(8000, 24);
+wav.writeUInt32LE(16000, 28);
+wav.writeUInt16LE(2, 32);
+wav.writeUInt16LE(16, 34);
+wav.write("data", 36);
+wav.writeUInt32LE(wav.length - 44, 40);
+wav.writeInt16LE(-1234, 128);
+const voiceKey = "gzip-voice-request-1234";
+const compressed = gzipSync(wav);
+for (const actor of [null, anonymous]) {
+  await check(post(actor, voiceKey, "", compressed, "application/gzip"), 401);
+}
+const voiceId = await create(owner, voiceKey, "", compressed, "application/gzip");
+assert.equal(await create(owner, voiceKey, "", wav, "audio/wav"), voiceId);
+const voiceBody = db.doc("communityFeed/" + voiceId + "/body/post");
+const voice = (await voiceBody.get()).data();
+assert.equal(voice.durationMs, 1000);
+assert.equal(voice.text.trim(), "Nòt vokal");
+const voiceFile = bucket.file("communityMedia/" + voiceId + "/" + voice.mediaId + ".wav");
+const [metadata] = await voiceFile.getMetadata();
+assert.equal(metadata.contentEncoding, "gzip");
+assert.ok(Number(metadata.size) < wav.length);
+const playback = await check(get(voiceId), 200);
+assert.match(playback.headers.get("content-type"), /^audio\/wav/);
+assert.equal(playback.headers.get("content-encoding"), null);
+assert.deepEqual(Buffer.from(await playback.arrayBuffer()), wav);
+for (const encoding of ["gzip", "identity"]) {
+  const audio = await check(fetch(endpoint + "?id=" + voiceId + "&voice=gzip", {
+    headers: {"Accept-Encoding": encoding},
+  }), 200);
+  assert.equal(audio.headers.get("content-encoding"), encoding === "gzip" ? "gzip" : null);
+  assert.deepEqual(Buffer.from(await audio.arrayBuffer()), wav);
+}
+const oldId = await create(owner, "plain-voice-request-1234", "", wav, "audio/wav");
+const plain = await check(fetch(endpoint + "?id=" + oldId + "&voice=gzip"), 200);
+assert.equal(plain.headers.get("content-encoding"), null);
+assert.deepEqual(Buffer.from(await plain.arrayBuffer()), wav);
+await sweep(Date.now() + 86400001);
+assert.equal((await voiceFile.exists())[0], false);
+await check(get(voiceId), 404);
 console.log("Community media: binary storage, access, retries, moderation, 24h expiry and deletion passed.");
 await admin.app().delete();

@@ -292,10 +292,6 @@ class _NavBarPageState extends State<NavBarPage> {
       };
 
   void _selectTab(int index) {
-    if (_tabNames[index] != _currentPageName) {
-      InterfaceSounds.play(
-          context, index == 2 ? InterfaceCue.vip : InterfaceCue.tab);
-    }
     safeSetState(() {
       _currentPage = null;
       _currentPageName = _tabNames[index];

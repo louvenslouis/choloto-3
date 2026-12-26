@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/navigation_audio.dart';
+
 Widget _app({
   required Locale locale,
   required ThemeMode themeMode,
@@ -92,6 +94,7 @@ void main() {
 
   testWidgets('reading a story changes its chip rim and preserves both actions',
       (tester) async {
+    final audio = recordNavigationAudio(tester);
     var publishTaps = 0;
     var communityTaps = 0;
     var bingoTaps = 0;
@@ -157,6 +160,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('bingo-story-button')));
       await tester.tap(find.byKey(const ValueKey('youtube-story-button')));
     }
+    expect(audio, isEmpty);
     expect(publishTaps, 2);
     expect(communityTaps, 2);
     expect(bingoTaps, 2);

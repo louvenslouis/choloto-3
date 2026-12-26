@@ -5,7 +5,6 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/autres/bingo/bingo/bingo_reaction_button.dart';
 import '/components/eclat_painter.dart';
-import '/services/interface_sounds.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'bingo_card_v_i_p_model.dart';
@@ -97,9 +96,6 @@ class _BingoCardVIPWidgetState extends State<BingoCardVIPWidget> {
           onTap: () {
             logFirebaseEvent('BINGO_CARD_V_I_P_Button_vv92t9cq_ON_TAP');
             logFirebaseEvent('Button_update_component_state');
-            if (_model.minimise) {
-              InterfaceSounds.play(context, InterfaceCue.vip);
-            }
             safeSetState(() => _model.minimise = !_model.minimise);
           },
         ),

@@ -7,7 +7,6 @@ import 'package:choloto/components/poster_share.dart';
 import 'package:choloto/community/community_story_link.dart';
 import 'package:choloto/community/community_story_viewer.dart';
 import 'package:choloto/autres/home/home_widget.dart';
-import 'package:choloto/services/interface_clip.dart';
 import 'package:choloto/services/interface_sounds.dart';
 import 'package:choloto/services/push_notification_service.dart';
 import 'package:choloto/auth/base_auth_user_provider.dart';
@@ -21,22 +20,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/navigation_audio.dart';
 
 class _Visitor extends Fake implements BaseAuthUser {
   @override
   bool get loggedIn => false;
-}
-
-class _TabClip extends Fake implements InterfaceClip {
-  _TabClip(this.asset, this.log);
-  final String asset;
-  final List<String> log;
-  @override
-  bool get ready => true;
-  @override
-  void play() => log.add(asset);
-  @override
-  void dispose() {}
 }
 
 Widget _navigationApp({
@@ -335,7 +323,8 @@ void main() {
   });
 
   for (final reduced in [false, true]) {
-    testWidgets('mobile tab feedback plays once, reduced motion $reduced',
+    testWidgets(
+        'mobile tabs stay silent and animate once, reduced motion $reduced',
         (tester) async {
       tester.binding.defaultBinaryMessenger.setMockMessageHandler(
         'dev.flutter.pigeon.firebase_analytics_platform_interface.FirebaseAnalyticsHostApi.logEvent',
@@ -349,10 +338,9 @@ void main() {
           FakeAccessibilityFeatures(disableAnimations: reduced);
       addTearDown(
           tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
-      final log = <String>[];
+      final log = recordNavigationAudio(tester);
       await tester.pumpWidget(InterfaceSounds(
         enabled: true,
-        createClip: (asset) => _TabClip(asset, log),
         child: _navigationApp(
             locale: const Locale('fr'),
             themeMode: ThemeMode.dark,
@@ -363,7 +351,7 @@ void main() {
       final target = find.byIcon(Icons.menu_book_outlined);
       await tester.tap(target);
       await tester.pump();
-      expect(log, ['audios/ui_tab.wav']);
+      expect(log, isEmpty);
       final selection = find.byKey(const ValueKey('nav-pop-14smzvpm'));
       double scale() => tester
           .widget<Transform>(find
@@ -378,7 +366,7 @@ void main() {
       // Navigation feedback ends independently of the catalogue's loading state.
       await tester.pump(const Duration(milliseconds: 350));
       expect(scale(), 1.0);
-      expect(log, hasLength(1));
+      expect(log, isEmpty);
       expect(find.byType(TchalaWidget), findsOneWidget);
     });
   }

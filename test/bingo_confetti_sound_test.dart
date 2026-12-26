@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_confetti_sound.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Player extends Fake implements AudioPlayer {
-  final loading = Completer<void>();
+  final loading = Completer<Source>();
   final prepared = Completer<void>();
   final played = Completer<void>();
   int starts = 0;
@@ -19,8 +20,7 @@ class _Player extends Fake implements AudioPlayer {
 
   @override
   Future<void> setSource(Source source) {
-    expect((source as AssetSource).path, 'audios/bingo_confetti.wav');
-    loading.complete();
+    loading.complete(source);
     return prepared.future;
   }
 
@@ -35,13 +35,18 @@ class _Player extends Fake implements AudioPlayer {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('preparing a cue is silent and a ready burst starts only once',
       () async {
     final player = _Player();
     final sound = BingoConfettiSound(player: player);
     final ready = sound.prepare();
     expect(sound.prepare(), same(ready));
-    await player.loading.future;
+    final source = await player.loading.future as AssetSource;
+    expect(source.path, 'audios/bingo_fanfare.mp3');
+    final data = await rootBundle.load('assets/${source.path}');
+    expect(data.lengthInBytes, greaterThan(0));
     sound.playPrepared();
     player.prepared.complete();
     await ready;

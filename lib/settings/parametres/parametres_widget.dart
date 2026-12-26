@@ -1,9 +1,14 @@
 import '/components/page_header_app_bar.dart';
+import '/community/community_hidden_people.dart';
+import '/community/community_story_messages.dart';
 import '/auth/firebase_auth/auth_util.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/settings/language/language_widget.dart';
 import '/services/push_notification_service.dart';
+import '/services/public_username.dart';
+import '/settings/profil/edit_profil_texts/edit_profil_texts_widget.dart';
+import 'account_editor_sheet.dart';
 import '/index.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -32,6 +37,24 @@ class _ParametresWidgetState extends State<ParametresWidget> {
   static const _maxContentWidth = 1040.0;
   late ParametresModel _model;
   late Future<PackageInfo> _packageInfo = PackageInfo.fromPlatform();
+  bool _savingUsername = false;
+
+  Future<void> _showUsername(String uid, String name, bool visible) async {
+    if (_savingUsername) return;
+    if (visible && name.trim().isEmpty) {
+      await showAccountEditor(
+          context, const EditProfilTextsWidget(champ: 1, initialValue: ''));
+      return;
+    }
+    setState(() => _savingUsername = true);
+    try {
+      await saveProfileUsername(ownerId: uid, username: name, visible: visible);
+    } catch (_) {
+      if (mounted) _showMessage('settings_save_error');
+    } finally {
+      if (mounted) setState(() => _savingUsername = false);
+    }
+  }
 
   @override
   void initState() {
@@ -310,6 +333,12 @@ class _ParametresWidgetState extends State<ParametresWidget> {
               }
             },
           ),
+          SettingsTile(
+            tileKey: const ValueKey('settings-hidden-authors'),
+            icon: Icons.visibility_off_outlined,
+            title: strings.hiddenPeople,
+            onTap: () => showCommunityHiddenPeople(context),
+          ),
           if (kIsWeb) _webNotifications(),
         ]);
       },
@@ -328,6 +357,7 @@ class _ParametresWidgetState extends State<ParametresWidget> {
                     ? record
                     : null;
             final email = owner?.email ?? currentUser?.email ?? '';
+            final name = owner?.displayName ?? '';
             return _SettingsSection(title: t('settings_account'), rows: [
               SettingsTile(
                   icon: Icons.person_outline_rounded,
@@ -339,6 +369,23 @@ class _ParametresWidgetState extends State<ParametresWidget> {
                     logFirebaseEvent('ListTile_navigate_to');
                     context.pushNamed(ProfilWidget.routeName);
                   }),
+              SwitchListTile(
+                key: const ValueKey('settings-show-username'),
+                activeThumbColor: theme.primary,
+                activeTrackColor: theme.primary.withValues(alpha: .45),
+                secondary: Icon(Icons.badge_outlined, color: theme.primary),
+                title:
+                    Text(t('settings_show_username'), style: theme.titleMedium),
+                subtitle: name.trim().isEmpty
+                    ? null
+                    : Text(name.trim(),
+                        style: theme.bodyMedium
+                            .copyWith(color: theme.designToken.home.mutedText)),
+                value: owner?.snapshotData[usernameVisibilityField] == true,
+                onChanged: owner == null || _savingUsername
+                    ? null
+                    : (value) => _showUsername(owner.reference.id, name, value),
+              ),
               ProfileContactFields(profile: owner),
               MemberNotificationSettings(profile: owner),
               SubscriptionSettingsTile(

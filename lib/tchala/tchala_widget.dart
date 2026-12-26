@@ -4,7 +4,6 @@ import '/components/home_page_scaffold.dart';
 import '/components/illustrated_page_header.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
-import '/services/interface_sounds.dart';
 import 'saints_calendar.dart';
 import 'tchala_data_repository.dart';
 import 'tchala_search.dart';
@@ -97,11 +96,6 @@ class _TchalaWidgetState extends State<TchalaWidget>
           child: TabBar(
             controller: _tabController,
             enableFeedback: false,
-            onTap: (index) {
-              if (index != _activeTab) {
-                InterfaceSounds.play(context, InterfaceCue.tab);
-              }
-            },
             indicator: BoxDecoration(
                 gradient: LinearGradient(
                     begin: Alignment.topCenter,

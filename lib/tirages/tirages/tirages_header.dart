@@ -4,7 +4,6 @@ import '/components/illustrated_page_header.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
-import '/services/interface_sounds.dart';
 import '/services/startup_images.dart';
 
 class TiragesHeader extends StatelessWidget {
@@ -43,12 +42,7 @@ class TiragesHeader extends StatelessWidget {
           focusBorderRadius: BorderRadius.circular(tokens.radius.full),
           icon: Icon(Icons.refresh_rounded,
               size: 18, color: tokens.home.mutedText),
-          onPressed: loading
-              ? null
-              : () {
-                  InterfaceSounds.play(context, InterfaceCue.tab);
-                  onRefresh();
-                },
+          onPressed: loading ? null : onRefresh,
         ),
       ),
     );

@@ -1061,7 +1061,47 @@ for (const member of [legacy, owner]) {
         status, 'private settings update ' + updateMaskFields[0]);
     }
   }
+  const hide = {
+    currentDocument: {exists: true},
+    update: {name: referenceValue(path).referenceValue, fields: {}},
+    updateMask: {fieldPaths: []},
+    updateTransforms: [{
+      fieldPath: 'community_hidden_authors',
+      appendMissingElements: {values: [stringValue('a'.repeat(64))]},
+    }, {
+      fieldPath: 'community_hidden_at.h' + 'a'.repeat(64),
+      setToServerValue: 'REQUEST_TIME',
+    }],
+  };
+  for (const token of [other.token, anonymousGuest.token, undefined]) {
+    expectStatus(await firestoreRequest(path, {token}), 403, 'private community preferences read');
+    expectStatus(await firestoreCommit([hide], {token}), 403, 'private community preferences write');
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expectStatus(await firestoreCommit([hide], {token: member.token}), 200,
+      'hide community author on existing profile only');
+  }
   const saved = JSON.parse((await firestoreRequest(path, {token: member.token})).body).fields;
+  assert.deepEqual(saved.community_hidden_authors, stringArray(['a'.repeat(64)]));
+  const dateField = 'h' + 'a'.repeat(64);
+  assert.ok(saved.community_hidden_at.mapValue.fields[dateField].timestampValue);
+  const restore = {
+    ...hide,
+    updateMask: {fieldPaths: ['community_hidden_at.' + dateField]},
+    updateTransforms: [{
+      fieldPath: 'community_hidden_authors',
+      removeAllFromArray: {values: [stringValue('a'.repeat(64))]},
+    }],
+  };
+  for (const token of [other.token, anonymousGuest.token, undefined]) {
+    expectStatus(await firestoreCommit([restore], {token}), 403, 'foreign restore forbidden');
+  }
+  expectStatus(await firestoreCommit([restore], {token: member.token}), 200, 'owner restores hidden author');
+  const restored = JSON.parse((await firestoreRequest(path, {token: member.token})).body).fields;
+  assert.equal(restored.community_hidden_authors.arrayValue.values?.length ?? 0, 0);
+  assert.equal(restored.community_hidden_at?.mapValue.fields?.[dateField], undefined);
+  assert.deepEqual({...restored, community_hidden_authors: saved.community_hidden_authors,
+    community_hidden_at: saved.community_hidden_at}, saved);
   assert.deepEqual(saved.uid, before.uid);
   assert.deepEqual(saved.end_sub, before.end_sub);
   assert.equal(saved.phone_number.stringValue, '+50937000000');
@@ -1069,6 +1109,72 @@ for (const member of [legacy, owner]) {
   assert.deepEqual(saved.web_push_preferences.mapValue.fields,
     {new_croix: boolValue(false), assistant_reply: boolValue(false)});
 }
+
+// Public bylines are resolved separately for old and new content. Neither the
+// private profile nor the public posts/comments are copied into the byline.
+for (const member of [legacy, owner]) {
+  const token = member.token;
+  const profile = `user/${member.uid}`;
+  const path = `publicUsernames/${member.uid}`;
+  const named = name => ({username: stringValue(name)});
+  const profileChange = fields => ({
+    update: {name: referenceValue(profile).referenceValue, fields},
+    updateMask: {fieldPaths: Object.keys(fields)},
+    currentDocument: {exists: true},
+  });
+  const publish = name => ({update: {
+    name: referenceValue(path).referenceValue, fields: named(name),
+  }});
+  const clear = {delete: referenceValue(path).referenceValue};
+  const enable = profileChange({show_username: boolValue(true)});
+  const disable = profileChange({show_username: boolValue(false)});
+  const rename = name => profileChange({display_name: stringValue(name)});
+  const before = JSON.parse((await firestoreRequest(profile, {token})).body).fields;
+  expectStatus(await firestoreCommit([rename('Marie Jean')], {token}), 200, 'private username edit');
+  expectStatus(await firestoreRequest(path), 404, 'profile name private by default');
+  expectStatus(await firestoreCommit([publish('Marie Jean')], {token}), 403, 'no consent');
+  for (const outsider of [other.token, anonymousGuest.token, undefined]) {
+    expectStatus(await firestoreCommit([enable, publish('Marie Jean')], {token: outsider}),
+      403, 'cannot opt another account in');
+  }
+  expectStatus(await firestoreCommit([enable, publish('Autre')], {token}), 403, 'wrong username');
+  expectStatus(await firestoreCommit([enable, publish('Marie Jean')], {token}), 200, 'opt in');
+  for (const reader of [token, other.token, anonymousGuest.token, undefined]) {
+    const visible = await firestoreRequest(path, {token: reader});
+    expectStatus(visible, 200, 'read one opted-in name');
+    assert.deepEqual(JSON.parse(visible.body).fields, named('Marie Jean'));
+    expectStatus(await firestoreRequest('publicUsernames', {token: reader}), 403, 'no directory listing');
+    if (reader === token) continue;
+    expectStatus(await firestoreRequest(profile, {token: reader}), 403, 'profile remains private');
+    expectStatus(await firestoreCommit([publish('Marie Jean')], {token: reader}), 403, 'foreign overwrite');
+    expectStatus(await firestoreCommit([clear], {token: reader}), 403, 'foreign opt out');
+  }
+  expectStatus(await firestoreRequest(path, {method: 'PATCH', token,
+    fields: {...named('Marie Jean'), email: before.email}}), 403, 'no extra fields');
+  expectStatus(await firestoreCommit([rename('  '), publish('  ')], {token}), 403, 'blank name');
+  expectStatus(await firestoreCommit([rename('Marie'), publish('Marie')], {token}), 200, 'rename');
+  assert.deepEqual(JSON.parse((await firestoreRequest(path)).body).fields, named('Marie'));
+  expectStatus(await firestoreCommit([rename('Nouveau')], {token}), 200, 'older client rename');
+  expectStatus(await firestoreRequest(path), 403, 'obsolete name is no longer public');
+  expectStatus(await firestoreCommit([disable, clear], {token}), 200, 'withdraw name');
+  expectStatus(await firestoreRequest(path), 404, 'anonymous again');
+  const after = JSON.parse((await firestoreRequest(profile, {token})).body).fields;
+  assert.deepEqual(after, {...before, display_name: stringValue('Nouveau'), show_username: boolValue(false)});
+}
+expectStatus(await firestoreCommit([{
+  update: {name: referenceValue(`publicUsernames/${other.uid}`).referenceValue,
+    fields: {username: stringValue('Missing')}},
+}], {token: other.token}), 403, 'cannot publish with a missing profile');
+const unnamed = await createAnonymousTestUser();
+expectStatus(await firestoreRequest(`user/${unnamed.uid}`, {token: unnamed.token}),
+  404, 'guest reads own missing profile');
+expectStatus(await firestoreRequest(`user/${unnamed.uid}`, {
+  token: unnamed.token, method: 'PATCH',
+  fields: {display_name: stringValue('Test'), show_username: boolValue(true)},
+}), 200, 'existing guest profile permissions');
+expectStatus(await firestoreRequest(`publicUsernames/${unnamed.uid}`, {
+  token: unnamed.token, method: 'PATCH', fields: {username: stringValue('Test')},
+}), 403, 'a guest cannot publish a name');
 
 // Email authentication follows the same released-client profile sequence:
 // authenticate, read the missing canonical document, create it with the email,

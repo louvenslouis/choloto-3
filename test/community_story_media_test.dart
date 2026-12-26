@@ -8,10 +8,12 @@ import 'package:choloto/community/community_story_content.dart';
 import 'package:choloto/community/community_story_media.dart';
 import 'package:choloto/community/community_story_service.dart';
 import 'package:choloto/community/community_story_viewer.dart';
+import 'package:choloto/components/voice_wave.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/flutter_flow_widgets.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:choloto/flutter_flow/nav/nav.dart';
+import 'package:choloto/stories/story_backdrop.dart';
 import 'package:choloto/stories/story_viewer_shell.dart';
 import 'package:choloto/support/support_audio.dart';
 import 'package:choloto/support/support_audio_player.dart';
@@ -26,6 +28,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
 
 import 'support_voice_test.dart' show FakeVoiceRecorder;
+import 'support/username_fixture.dart';
 
 class _Fonts extends Fake implements AssetManifest {
   @override
@@ -52,39 +55,83 @@ class _Stories extends Fake implements CommunityStoryService {
   final Uint8List image;
   final attempts = <String>[];
   final reads = <String>[];
+  Uint8List? voiceUpload;
+  Uint8List? photoUpload;
   bool fail = false;
   late final createdAt = now();
   bool liked = false;
   bool textFirst = false;
+  int hidden = 0;
+  final replies = <CommunityComment>[];
+  final writer = TestUsername();
+  final commenter = TestUsername();
   CommunityPost post(CommunityMedia? type, String text, {String? id}) =>
       CommunityPost(
         id: id ?? type?.name ?? 'message',
+        publicUsername: id == 'long' ? null : writer,
+        author: (
+          reader: 'member',
+          key: type == CommunityMedia.voice
+              ? 'b'
+              : id == 'long'
+                  ? 'c'
+                  : 'a'
+        ),
         media: type,
         durationMs: type == CommunityMedia.voice ? 1000 : null,
         text: text,
         createdAt: DateTime.now().subtract(const Duration(minutes: 2)),
         expiresAt: createdAt.add(const Duration(minutes: 1)),
         now: now,
-        likeCount: liked ? 3 : 2,
-        commentCount: 3,
+        likeCount: id == 'long' ? 187 : (liked ? 3 : 2),
+        commentCount: id == 'long' ? 1024 : (type == null ? replies.length : 3),
         liked: liked,
       );
+
+  @override
+  Future<CommunityHiddenAuthor> hideAuthor(CommunityPost post) async {
+    expect(post.id, 'message');
+    hidden++;
+    return entries.first;
+  }
+
+  final entries = [
+    for (final day in [26, 25, 21])
+      CommunityHiddenAuthor(
+          reader: 'member',
+          key: 'private-key-$day',
+          hiddenAt: DateTime(2026, 12, day, day - 9, 32)),
+  ];
+
+  @override
+  Future<List<CommunityHiddenAuthor>> hiddenAuthors() async => entries.toList();
+
+  @override
+  Future<void> restoreAuthors(List<CommunityHiddenAuthor> authors) async {
+    entries.removeWhere(authors.contains);
+  }
 
   @override
   Future<CommunityPost> publishMedia(
     String value, {
     required CommunityMedia media,
     required Uint8List bytes,
+    Uint8List? compressedVoice,
     required String language,
     required String requestId,
   }) async {
     attempts.add(requestId);
-    if (fail) throw const CommunityStoryException('unavailable');
     if (media == CommunityMedia.voice) {
       expect(SupportAudio.fromWav(bytes).durationMs, 1000);
+      expect(compressedVoice!.length, lessThan(bytes.length));
+      expect(gzip.decode(compressedVoice), orderedEquals(bytes));
+      if (voiceUpload != null) expect(compressedVoice, same(voiceUpload));
+      voiceUpload = compressedVoice;
     } else {
+      photoUpload = bytes;
       expect(bytes.take(2), [255, 216]);
     }
+    if (fail) throw const CommunityStoryException('unavailable');
     return post(media, value);
   }
 
@@ -101,7 +148,20 @@ class _Stories extends Fake implements CommunityStoryService {
   @override
   Future<CommunityPage<CommunityComment>> comments(String id,
           {String? cursor}) async =>
-      const CommunityPage(items: []);
+      CommunityPage(items: replies.toList());
+
+  @override
+  Future<CommunityCommentResult> comment(String id, String value,
+      {required String requestId}) async {
+    final reply = CommunityComment(
+        id: requestId,
+        text: value,
+        createdAt: now(),
+        publicUsername: replies.isEmpty ? commenter : null);
+    replies.insert(0, reply);
+    return CommunityCommentResult(
+        post: post(null, 'Bon chans pou tout moun !', id: id), comment: reply);
+  }
 
   @override
   Future<CommunityPost> setLiked(String id, bool value) async {
@@ -114,8 +174,9 @@ class _Stories extends Fake implements CommunityStoryService {
     reads.add(post.id);
     if (fail) throw const CommunityStoryException('unavailable');
     return post.media == CommunityMedia.voice
-        ? SupportAudio.fromPcm(Uint8List(16000)).bytes
-        : image;
+        ? SupportAudio.fromPcm(Uint8List.fromList(List.generate(
+            16000, (i) => i.isOdd ? (i ~/ 250 * 21) % 128 : 0))).bytes
+        : photoUpload ?? image;
   }
 }
 
@@ -136,9 +197,12 @@ Future<void> capture(WidgetTester tester, String name) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Uint8List image;
+  late Uint8List portrait;
   setUpAll(() async {
     image = Uint8List.sublistView(
         await rootBundle.load('assets/images/bg_bingo_-_Moyenne.jpeg'));
+    portrait = Uint8List.sublistView(
+        await rootBundle.load('assets/images/choloto_onboarding_hero.png'));
     final title = await rootBundle.load(
         'assets/fonts/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf');
     const interFont = String.fromEnvironment('HOME_INTER_FONT');
@@ -197,10 +261,21 @@ void main() {
     expect(progress(), before);
     await held.up();
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('community-like')));
+    final like = find.byKey(const ValueKey('community-like'));
+    expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+    expect(find.text('Like'), findsNothing);
+    expect(find.text('Read'), findsNothing);
+    await tester.tap(like);
     await tester.pump();
     await tester.pump();
     expect(service.liked, isTrue);
+    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    await tester.tap(like);
+    await tester.pump();
+    await tester.pump();
+    expect(service.liked, isFalse);
+    expect(find.text('2'), findsOneWidget);
     expect(progress(), before);
     await tester.tap(find.byIcon(Icons.more_vert_rounded));
     await tester.pumpAndSettle();
@@ -270,7 +345,8 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetViewInsets);
-        final service = _Stories(tester.binding.clock.now, image);
+        final selected = size.width == 390 ? portrait : image;
+        final service = _Stories(tester.binding.clock.now, selected);
         final recorder = FakeVoiceRecorder();
         CommunityPost? sent;
         Widget app(Widget screen) => MaterialApp(
@@ -306,7 +382,7 @@ void main() {
                           sent = await showCommunityStoryEditor(context,
                               service: service,
                               recorderFactory: () => recorder,
-                              pickImage: () async => image);
+                              pickImage: () async => selected);
                         }))))));
         await tester.pumpAndSettle();
         Future<void> tap(Finder button) async {
@@ -314,6 +390,20 @@ void main() {
           await tester.tap(button);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
+        }
+
+        // Both media types are prepared in an isolate before preview.
+        Future<void> waitForAttachment() async {
+          await tester.pump();
+          for (int i = 0;
+              i < 100 && find.byType(CommunityStoryMedia).evaluate().isEmpty;
+              i++) {
+            await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 25)));
+            await tester.pump();
+          }
+          await tester.pumpAndSettle();
+          expect(find.byType(CommunityStoryMedia), findsOneWidget);
         }
 
         final open = find.byIcon(Icons.add_rounded);
@@ -345,6 +435,7 @@ void main() {
         } else {
           await tap(find.byIcon(Icons.stop_rounded));
         }
+        await waitForAttachment();
         expect(recorder.stops, 1);
         expect(find.byType(SupportAudioPlayer), findsOneWidget);
         expect(find.text('0:00 / 0:01'), findsOneWidget);
@@ -353,11 +444,12 @@ void main() {
         expect(tester.widget<FFButtonWidget>(send).onPressed, isNull);
         await tap(mic);
         recorder.finishAtLimit!();
-        await tester.pumpAndSettle();
+        await waitForAttachment();
         service.fail = true;
         await tap(send);
         expect(sent, isNull);
         expect(find.byType(SupportAudioPlayer), findsOneWidget);
+        expect(service.voiceUpload, isNotNull);
         service.fail = false;
         await tap(send);
         expect(sent!.media, CommunityMedia.voice);
@@ -367,16 +459,14 @@ void main() {
 
         await tap(open);
         await tester.tap(find.byIcon(Icons.add_photo_alternate_outlined));
-        await tester.pump();
-        for (int i = 0;
-            i < 100 && find.byType(CommunityStoryMedia).evaluate().isEmpty;
-            i++) {
-          await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 25)));
-          await tester.pump();
-        }
-        await tester.pumpAndSettle();
-        expect(find.byType(CommunityStoryMedia), findsOneWidget);
+        await waitForAttachment();
+        final preview = tester.widget<Image>(find.descendant(
+            of: find.byType(CommunityStoryMedia),
+            matching: find.byType(Image)));
+        final prepared = (preview.image as MemoryImage).bytes;
+        expect(prepared.length, lessThan(selected.length));
+        expect(prepared.length, lessThanOrEqualTo(240000));
+        expect(service.photoUpload, isNull);
         expect(tester.widget<FFButtonWidget>(send).onPressed, isNotNull);
         final caption = locale == 'en' ? '' : 'Bon chans !';
         await tester.enterText(input, caption);
@@ -392,6 +482,7 @@ void main() {
         }
         await tap(send);
         expect(sent!.media, CommunityMedia.image);
+        expect(service.photoUpload, same(prepared));
         expect(sent!.text, caption);
         tester.view.resetViewInsets();
 
@@ -402,40 +493,95 @@ void main() {
             onClose: () {})));
         await tester.pumpAndSettle();
         expect(service.reads, ['image']);
+        expect(find.byType(StoryBackdrop), findsNothing);
         service.fail = false;
         await tap(find.byIcon(Icons.refresh_rounded));
+        final foreground = find.descendant(
+            of: find.byType(CommunityStoryMedia), matching: find.byType(Image));
+        final photo = tester.widget<Image>(foreground);
         await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 60)));
+            () => precacheImage(photo.image, tester.element(foreground)));
         await tester.pumpAndSettle();
         expect(find.text('Bon chans pou tout moun !'), findsOneWidget);
+        expect(photo.fit, BoxFit.contain);
+        final backdrop = find.byType(StoryBackdrop);
+        final background = tester.widget<Image>(
+            find.descendant(of: backdrop, matching: find.byType(Image)));
+        expect(background.image, same(photo.image));
+        expect(background.fit, BoxFit.cover);
+        expect(background.excludeFromSemantics, isTrue);
+        expect(
+            tester.getSize(backdrop),
+            tester
+                .getSize(find.byKey(const ValueKey('community-story-viewer'))));
         await capture(tester, 'image-reader-$label');
         await tester.tapAt(tester.getCenter(
             find.byKey(const ValueKey('community-story-next-area'))));
         await tester.pumpAndSettle();
         expect(service.reads, ['image', 'image']);
+        expect(backdrop, findsNothing);
         final player =
             tester.widget<SupportAudioPlayer>(find.byType(SupportAudioPlayer));
         expect((await player.load()).durationMs, 1000);
+        await tester.pumpAndSettle();
+        final wave = tester.widget<CustomPaint>(
+            find.descendant(of: backdrop, matching: find.byType(CustomPaint)));
+        expect(wave.painter, isA<VoiceWave>());
         expect(service.reads.last, 'voice');
         await capture(tester, 'voice-reader-$label');
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
         await tester.pumpAndSettle();
         final content = find.byType(CommunityStoryContent);
         expect(find.text('Bon chans pou tout moun !'), findsOneWidget);
-        await tester.runAsync(() async {
-          await precacheImage(
-              const AssetImage('assets/images/bingo/story_ticket.webp'),
-              tester.element(content));
-        });
-        await tester.pump();
-        await capture(tester, 'text-reader-$label');
-        if (size.width == 390 && locale == 'fr') {
-          expect(find.byKey(const ValueKey('community-story-ticket')),
-              findsOneWidget);
+        void expectPlainText() {
+          expect(
+              tester
+                  .widget<StoryViewerShell>(find.byType(StoryViewerShell))
+                  .background,
+              isNull);
+          for (final type in [Image, DecoratedBox, ShaderMask]) {
+            expect(find.descendant(of: content, matching: find.byType(type)),
+                findsNothing);
+          }
         }
+
+        expectPlainText();
+        await capture(tester, 'text-reader-$label');
+        expect(find.text('Marie Jean'), findsNothing);
+        service.writer.changes.add('Marie Jean');
+        await tester.pumpAndSettle();
+        expect(find.text('Marie Jean'), findsOneWidget);
+        await capture(tester, 'username-reader-$label');
+        final (hideLabel, cancelLabel, confirmLabel) = switch (locale) {
+          'fr' => (
+              'Ne plus voir les publications de cette personne',
+              'Annuler',
+              'Masquer'
+            ),
+          'cr' => ('Pa montre m piblikasyon moun sa a ankò', 'Anile', 'Kache'),
+          _ => ('Hide posts from this person', 'Cancel', 'Hide'),
+        };
+        final menu = find.byIcon(Icons.more_vert_rounded);
+        await tap(menu);
+        expect(find.text(hideLabel), findsOneWidget);
+        await capture(tester, 'menu-$label');
+        await tap(find.text(hideLabel));
+        await capture(tester, 'confirm-hide-$label');
+        await tap(find.text(cancelLabel));
+        expect(service.hidden, 0);
+        expect(find.text('Bon chans pou tout moun !'), findsOneWidget);
         await tester.tapAt(tester.getCenter(content) + const Offset(55, 0));
         await tester.pumpAndSettle();
         expect(find.textContaining('Bon dimanche !'), findsOneWidget);
+        expect(find.text('Marie Jean'), findsNothing);
+        expectPlainText();
+        expect(find.text('99+'), findsOneWidget);
+        expect(find.textContaining('1024 '), findsOneWidget);
+        expect(
+            tester.getRect(find.text('99+')).overlaps(
+                tester.getRect(find.byIcon(Icons.favorite_border_rounded))),
+            isFalse);
+        await capture(tester, 'long-reader-$label');
         final longMessage = find.textContaining('Bon dimanche !');
         final initialTop = tester.getTopLeft(longMessage).dy;
         await tester.flingFrom(
@@ -447,13 +593,114 @@ void main() {
         await tester.tapAt(tester.getCenter(content) - const Offset(55, 0));
         await tester.pumpAndSettle();
         expect(find.text('Bon chans pou tout moun !'), findsOneWidget);
-        await tap(find.byKey(const ValueKey('community-story-comment-open')));
+        final bar = find.byKey(const ValueKey('community-story-comment-open'));
+        final like = find.byKey(const ValueKey('community-like'));
+        final reply = find.byKey(const ValueKey('community-comment-input'));
+        final submit = find.byKey(const ValueKey('community-comment-send'));
+        final (empty, one, many) = switch (locale) {
+          'fr' => ('Commenter', '1 commentaire', '2 commentaires'),
+          'cr' => ('Kòmante', '1 kòmantè', '2 kòmantè'),
+          _ => ('Comment', '1 comment', '2 comments')
+        };
+        expect(find.text(empty), findsOneWidget);
+        expect(tester.getCenter(bar).dy, tester.getCenter(like).dy);
+        expect(tester.getRect(bar).overlaps(tester.getRect(like)), isFalse);
+        expect(tester.getSize(like).shortestSide, greaterThanOrEqualTo(48));
+        await tap(bar);
         expect(tester.testTextInput.isVisible, isTrue);
+        expect(tester.getSize(reply).height, greaterThanOrEqualTo(48));
+        expect(tester.getSize(submit).shortestSide, greaterThanOrEqualTo(48));
+        await tester.enterText(reply, 'Mèsi anpil !');
+        await tester.pump();
+        await tap(submit);
+        expect(service.replies.single.text, 'Mèsi anpil !');
         await tap(find.byIcon(Icons.close_rounded));
+        expect(find.text(one), findsOneWidget);
+        await tap(bar);
+        expect(tester.testTextInput.isVisible, isFalse);
+        expect(find.text('Mèsi anpil !'), findsOneWidget);
+        expect(tester.getTopLeft(reply).dy,
+            greaterThan(tester.getBottomLeft(find.text('Mèsi anpil !')).dy));
+        await tester.enterText(reply, 'Bon chans !');
+        if (size.width == 320) {
+          tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+        }
+        await tester.pumpAndSettle();
+        if (size.width == 320) {
+          expect(tester.getBottomLeft(reply).dy,
+              lessThanOrEqualTo(size.height - 260));
+          expect(
+              tester.getSize(
+                  find.byKey(const ValueKey('community-story-viewer'))),
+              size);
+        }
+        await capture(tester, 'reply-$label');
+        await tap(submit);
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        await tap(find.byIcon(Icons.close_rounded));
+        expect(find.text(many), findsOneWidget);
+        await capture(tester, 'with-comments-$label');
+        await tap(bar);
+        expect(find.text('Bon chans !'), findsOneWidget);
+        expect(find.text('Mèsi anpil !'), findsOneWidget);
+        await capture(tester, 'discussion-$label');
+        service.commenter.changes.add('Paul Louis');
+        await tester.pumpAndSettle();
+        expect(find.text('Paul Louis'), findsOneWidget);
+        await capture(tester, 'username-discussion-$label');
+        service.commenter.changes.add(null);
+        await tester.pumpAndSettle();
+        expect(find.text('Paul Louis'), findsNothing);
+        expect(find.text('Mèsi anpil !'), findsOneWidget);
+        await tap(find.byIcon(Icons.close_rounded));
+        await tap(menu);
+        await tap(find.text(hideLabel));
+        await tap(find.text(confirmLabel));
+        expect(service.hidden, 1);
+        await capture(tester, 'undo-hide-$label');
+        expect(find.textContaining('Bon dimanche !'), findsOneWidget);
+        expect(find.text('Bon chans pou tout moun !'), findsNothing);
+        expect(
+            tester
+                .widget<StoryViewerShell>(find.byType(StoryViewerShell))
+                .storyCount,
+            2);
         await tester.flingFrom(
             tester.getCenter(content), const Offset(145, 0), 900);
         await tester.pumpAndSettle();
         expect(find.byType(SupportAudioPlayer), findsOneWidget);
+        final (manage, show, all) = switch (locale) {
+          'fr' => ('Personnes masquées', 'Réafficher', 'Tout réafficher'),
+          'cr' => ('Moun ou kache', 'Montre ankò', 'Montre tout ankò'),
+          _ => ('Hidden people', 'Unhide', 'Unhide all'),
+        };
+        await tap(menu);
+        await tap(find.text(manage));
+        expect(find.textContaining('private-key'), findsNothing);
+        expect(find.byType(TextField), findsNothing);
+        expect(find.text(show), findsNWidgets(3));
+        await capture(tester, 'hidden-$label');
+        final second = service.entries[1];
+        await tap(find.text(show).at(1));
+        expect(service.entries, hasLength(2));
+        expect(service.entries, isNot(contains(second)));
+        await tap(find.text(all));
+        expect(service.entries, hasLength(2));
+        await tap(find.descendant(
+            of: find.byType(AlertDialog), matching: find.text(cancelLabel)));
+        expect(service.entries, hasLength(2));
+        await tap(find.text(all));
+        await tap(find.descendant(
+            of: find.byType(AlertDialog), matching: find.text(all)));
+        expect(service.entries, isEmpty);
+        expect(find.text(show), findsNothing);
+        await tap(find.byType(CloseButton));
+        expect(
+            tester
+                .widget<StoryViewerShell>(find.byType(StoryViewerShell))
+                .storyCount,
+            4);
         await tester.pump(const Duration(minutes: 1));
         await tester.pumpAndSettle();
         expect(find.byType(CommunityStoryMedia), findsNothing);

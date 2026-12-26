@@ -110,6 +110,7 @@ class _BingoReactionButtonState extends State<BingoReactionButton> {
       );
     }
     return PopupMenuButton<BingoReaction>(
+      enableFeedback: false,
       enabled: widget.enabled,
       tooltip: strings.getText('bingo_reactions'),
       position: PopupMenuPosition.over,

@@ -7,7 +7,6 @@ import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
-import '/services/interface_sounds.dart';
 import '/settings/device_preferences.dart';
 import '/tirages/tirages/draw_share_button.dart';
 import 'draw_result_chip.dart';
@@ -85,7 +84,6 @@ class _TiragesHomeWidgetState extends State<TiragesHomeWidget> {
                   icon:
                       Icon(Icons.refresh_rounded, color: tokens.home.mutedText),
                   onPressed: () {
-                    InterfaceSounds.play(context, InterfaceCue.tab);
                     logFirebaseEvent('TIRAGES_HOME_COMP_refresh_ICN_ON_TAP');
                     logFirebaseEvent('IconButton_update_component_state');
                     setState(() => _model.loadDraws(refresh: true));
@@ -100,7 +98,6 @@ class _TiragesHomeWidgetState extends State<TiragesHomeWidget> {
                   focusBorderSide: BorderSide(color: theme.primary, width: 2),
                   icon: Icon(Icons.arrow_forward_rounded, color: theme.primary),
                   onPressed: () {
-                    InterfaceSounds.play(context, InterfaceCue.card);
                     logFirebaseEvent('TIRAGES_HOME_COMP_VOIR_TOUT_BTN_ON_TAP');
                     logFirebaseEvent('Button_navigate_to');
                     context.pushNamed(TiragesWidget.routeName);

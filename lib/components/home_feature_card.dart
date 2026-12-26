@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
-import '/services/interface_sounds.dart';
 import '/services/startup_images.dart';
 import 'eclat_painter.dart';
 
@@ -131,14 +130,9 @@ class _HomeFeatureCardState extends State<HomeFeatureCard>
     final duration =
         reduceMotion ? Duration.zero : const Duration(milliseconds: 180);
 
-    void open() {
-      InterfaceSounds.play(context, InterfaceCue.card);
-      widget.onTap();
-    }
-
     return Semantics(
       button: true,
-      onTap: open,
+      onTap: widget.onTap,
       label: widget.title,
       excludeSemantics: true,
       child: FadeTransition(
@@ -194,7 +188,7 @@ class _HomeFeatureCardState extends State<HomeFeatureCard>
                               setState(() => _pressed = pressed);
                             }
                           },
-                          onTap: open,
+                          onTap: widget.onTap,
                           enableFeedback: false,
                           child: LayoutBuilder(
                             builder: (context, constraints) {

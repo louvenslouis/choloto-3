@@ -159,6 +159,7 @@ class _FlutterFlowIconButtonState extends State<FlutterFlowIconButton> {
         child: IgnorePointer(
           ignoring: (widget.showLoadingIndicator && loading),
           child: IconButton(
+            enableFeedback: false,
             icon: (widget.showLoadingIndicator && loading)
                 ? Container(
                     width: iconSize,

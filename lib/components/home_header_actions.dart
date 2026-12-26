@@ -220,6 +220,7 @@ class _HomeSupportFabState extends State<HomeSupportFab>
         children: [
           FloatingActionButton(
             heroTag: 'home-support',
+            enableFeedback: false,
             tooltip: unread > 0
                 ? '$title. ${supportMessageCountText(context, unread)}'
                 : title,

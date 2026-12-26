@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webviewx_plus/webviewx_plus.dart';
+import 'support/username_fixture.dart';
 
 Widget _app({
   required Locale locale,
@@ -236,7 +237,6 @@ void main() {
         'bingo_comments_view_all',
         'bingo_story_admin_replied',
         'bingo_comments_title',
-        'bingo_comments_anonymous',
         'bingo_comments_load_error',
         'bingo_comments_empty',
         'bingo_comment_sign_in_required',
@@ -319,6 +319,12 @@ void main() {
     expect(comment, isNotNull);
     expect(comment!.id, 'private-user-id');
     expect(comment.userId, 'private-user-id');
+    expect(comment.publicUsername, isNotNull);
+    expect(
+        comment
+            .copyWithLike(likeCount: 5, likedByCurrentUser: true)
+            .publicUsername,
+        same(comment.publicUsername));
     expect(comment.isOwnedBy('private-user-id'), isTrue);
     expect(comment.isOwnedBy('another-user-id'), isFalse);
     expect(comment.text, 'Bravo CHOLOTO !');
@@ -675,6 +681,37 @@ void main() {
       ));
       await tester.pumpAndSettle();
     }
+
+    testWidgets(
+        'old previews follow opt-in, renames and withdrawal without reload',
+        (tester) async {
+      final author = TestUsername();
+      addTearDown(author.changes.close);
+      final comment = BingoPublicComment(
+        id: 'old',
+        userId: 'private-id',
+        publicUsername: author,
+        text: 'Bravo',
+        createdAt: DateTime(2025),
+        updatedAt: null,
+        adminLiked: false,
+        adminReply: '',
+        adminReplyAt: null,
+        likeCount: 2,
+        likedByCurrentUser: false,
+      );
+      await show(tester, count: 1, onOpen: () {}, previews: [comment]);
+      String preview() => tester.widget<Text>(front).textSpan!.toPlainText();
+      expect(preview(), 'Bravo');
+      for (final name in ['Marie Jean', 'Marie J', null, 'Marie']) {
+        author.changes.add(name);
+        await tester.pumpAndSettle();
+        expect(preview(), name == null ? 'Bravo' : '$name  Bravo');
+      }
+      author.changes.addError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(preview(), 'Bravo');
+    });
 
     testWidgets('no previews only show the discussion link for a known total',
         (tester) async {

@@ -112,6 +112,7 @@ class StoryAction extends StatelessWidget {
               child: TextButton(
                 onPressed: onPressed,
                 style: TextButton.styleFrom(
+                  enableFeedback: false,
                   minimumSize:
                       const Size(double.infinity, kMinInteractiveDimension),
                   padding: EdgeInsets.symmetric(

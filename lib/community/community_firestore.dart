@@ -31,7 +31,10 @@ class _CommunityDocument {
       ? ''
       : data['text'] as String;
   CommunityComment get comment => CommunityComment(
-      id: id, text: data['text'] as String, createdAt: created);
+      id: id,
+      text: data['text'] as String,
+      createdAt: created,
+      publicUsername: PublicUsername.forUser(data['uid']));
 }
 
 /// Firestore's REST API returns readTime even for a missing document. Using
@@ -57,11 +60,115 @@ class _CommunityDb {
       : jsonDecode(utf8.decode(
           base64Url.decode(base64Url.normalize(token!.split('.')[1])))) as _Map;
   String? get uid => claims['sub'] as String?;
+  bool get _isGuest =>
+      uid == null || claims['firebase']?['sign_in_provider'] == 'anonymous';
+
   String member() {
-    if (uid == null || claims['firebase']?['sign_in_provider'] == 'anonymous') {
+    if (_isGuest) {
       throw const CommunityStoryException('unauthenticated');
     }
     return uid!;
+  }
+
+  static const _hiddenField = 'community_hidden_authors';
+  static const _hiddenDates = 'community_hidden_at';
+  static final _authorKey = RegExp(r'^[0-9a-f]{64}$');
+  late final Future<String> reader = _reader();
+  late final Future<Map<String, DateTime?>> _hidden =
+      hiddenAuthorDates(withDates: false);
+
+  Future<String> _reader() async => _isGuest
+      ? _digest(['community-guest', await guest.key()])
+      : _digest(['community-member', member()]);
+
+  // One masked profile read per feed request, shared by every concurrent post
+  // and by subsequent pages if a whole page is filtered out.
+  Future<Map<String, DateTime?>> hiddenAuthorDates(
+      {bool withDates = true}) async {
+    if (_isGuest) return guest._hiddenAuthors(await reader);
+    final profile = await read('user/${member()}', fields: [
+      _hiddenField,
+      if (withDates) _hiddenDates,
+    ]);
+    final stored = profile.data[_hiddenField];
+    if (stored is! Map || stored['values'] is! List) return {};
+    final dates = profile.data[_hiddenDates];
+    DateTime? hiddenAt(String key) {
+      if (dates is Map && dates['fields'] is Map) {
+        final date = dates['fields']['h$key'];
+        if (date case {'timestampValue': String time}) {
+          return DateTime.tryParse(time);
+        }
+      }
+      return null;
+    }
+
+    return {
+      for (final value in stored['values'] as List)
+        if (value case {'stringValue': String key}
+            when _authorKey.hasMatch(key))
+          key: hiddenAt(key),
+    };
+  }
+
+  Future<void> restoreAuthors(Set<String> keys) async {
+    if (_isGuest) return guest._updateHidden(await reader, restore: keys);
+    if (!keys.every(_authorKey.hasMatch)) {
+      throw const CommunityStoryException('invalid-argument');
+    }
+    // Delete only the selected timestamps and array entries. Keep choices
+    // made on another device after this sheet was opened.
+    await commit([
+      {
+        ...patch('user/${member()}', {}),
+        'updateMask': {
+          'fieldPaths': [for (final key in keys) '$_hiddenDates.h$key'],
+        },
+        'updateTransforms': [
+          {
+            'fieldPath': _hiddenField,
+            'removeAllFromArray': {
+              'values': [
+                for (final key in keys) {'stringValue': key}
+              ],
+            },
+          },
+        ],
+      }
+    ]);
+  }
+
+  Future<void> hideAuthor(String key) async {
+    if (_isGuest) return guest._updateHidden(await reader, hide: key);
+    if (!_authorKey.hasMatch(key)) {
+      throw const CommunityStoryException('invalid-argument');
+    }
+    // Merge concurrent choices without ever creating a partial login profile.
+    try {
+      await commit([
+        {
+          ...patch('user/${member()}', {}),
+          'updateTransforms': [
+            {
+              'fieldPath': _hiddenField,
+              'appendMissingElements': {
+                'values': [
+                  {'stringValue': key}
+                ]
+              },
+            },
+            {
+              'fieldPath': '$_hiddenDates.h$key',
+              'setToServerValue': 'REQUEST_TIME'
+            },
+          ],
+        }
+      ]);
+    } on CommunityStoryException catch (error) {
+      // A missing profile is not a removed story.
+      if (error.code != 'not-found') rethrow;
+      throw const CommunityStoryException('failed-precondition');
+    }
   }
 
   Future<String> writer() async {
@@ -126,10 +233,11 @@ class _CommunityDb {
     };
   }
 
-  Future<_CommunityDocument> read(String path) async {
+  Future<_CommunityDocument> read(String path, {List<String>? fields}) async {
     final timer = Stopwatch()..start();
     final result = await _request(':batchGet', {
-      'documents': ['$prefix/$path']
+      'documents': ['$prefix/$path'],
+      if (fields != null) 'mask': {'fieldPaths': fields},
     }) as List;
     final row = result.single;
     return _CommunityDocument(
@@ -229,7 +337,8 @@ class _CommunityDb {
         .toString());
   }
 
-  Future<CommunityPost?> loadPost(_CommunityDocument doc) async {
+  Future<CommunityPost?> loadPost(_CommunityDocument doc,
+      {bool filterHidden = true}) async {
     if (!doc.active) return null;
     final path = doc.path;
     final key = await actor(doc.id, 'likes');
@@ -242,9 +351,19 @@ class _CommunityDb {
             field: 'createdAt',
             value: {'timestampValue': '1970-01-01T00:00:00Z'},
             op: 'GREATER_THAN'),
+        if (filterHidden) _hidden,
       ]);
       final body = values[0] as _CommunityDocument;
       if (!body.exists || doc.expired) return null;
+      final authorUid = body.data['uid'];
+      final isMine = uid != null && authorUid == uid;
+      ({String reader, String key})? author;
+      if (!isMine && authorUid is String && authorUid.isNotEmpty) {
+        final scope = await reader;
+        final key = _digest(['community-author', scope, authorUid]);
+        if (filterHidden && (await _hidden).containsKey(key)) return null;
+        author = (reader: scope, key: key);
+      }
       return CommunityPost(
           id: doc.id,
           text: body.caption,
@@ -255,7 +374,9 @@ class _CommunityDb {
           likeCount: values[2] as int,
           commentCount: values[3] as int,
           liked: (values[1] as _CommunityDocument).data['liked'] == true,
-          isMine: uid != null && body.data['uid'] == uid,
+          isMine: isMine,
+          publicUsername: PublicUsername.forUser(authorUid),
+          author: author,
           now: doc.now);
     } on CommunityStoryException catch (error) {
       // A concurrent removal or expiry can fall between the index and content reads.
@@ -267,6 +388,6 @@ class _CommunityDb {
   }
 
   Future<CommunityPost> requirePost(String path) async =>
-      (await loadPost(await read(path))) ??
+      (await loadPost(await read(path), filterHidden: false)) ??
       (throw const CommunityStoryException('not-found'));
 }

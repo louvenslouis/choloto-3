@@ -9,6 +9,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+import '/services/public_username.dart';
 
 part 'community_firestore.dart';
 
@@ -33,8 +34,11 @@ class CommunityPost {
     this.media,
     this.durationMs,
     this.isMine = false,
+    this.publicUsername,
+    ({String reader, String key})? author,
     DateTime Function() now = DateTime.now,
-  }) : _now = now;
+  })  : _author = author,
+        _now = now;
 
   final String id;
   final String text;
@@ -46,7 +50,14 @@ class CommunityPost {
   final int commentCount;
   final bool liked;
   final bool isMine;
+  final PublicUsername? publicUsername;
+  // Scoped to this reader. No raw author UID leaves the Firestore adapter.
+  final ({String reader, String key})? _author;
   final DateTime Function() _now;
+
+  bool get canHideAuthor => !isMine && _author != null;
+  bool sameAuthorAs(CommunityPost other) =>
+      _author != null && _author == other._author;
 
   Duration get remaining {
     final duration = expiresAt.difference(_now());
@@ -56,16 +67,32 @@ class CommunityPost {
   bool get isExpired => remaining == Duration.zero;
 }
 
+/// Only the date is exposed to the UI. The opaque key is scoped to the reader.
+class CommunityHiddenAuthor {
+  const CommunityHiddenAuthor({
+    required String reader,
+    required String key,
+    this.hiddenAt,
+  })  : _reader = reader,
+        _key = key;
+
+  final String _reader;
+  final String _key;
+  final DateTime? hiddenAt;
+}
+
 class CommunityComment {
   const CommunityComment({
     required this.id,
     required this.text,
     required this.createdAt,
+    this.publicUsername,
   });
 
   final String id;
   final String text;
   final DateTime createdAt;
+  final PublicUsername? publicUsername;
 }
 
 class CommunityPage<T> {
@@ -104,6 +131,47 @@ class CommunityGuestIdentity {
   final Future<String?> Function() _read;
   final Future<void> Function(String) _write;
   Future<String>? _key;
+  final _hidden = <String, DateTime?>{};
+  bool _sessionOnly = false;
+
+  Future<Map<String, DateTime?>> _hiddenAuthors(String scope) async {
+    if (_sessionOnly) return _hidden;
+    try {
+      final storage = SharedPreferencesAsync();
+      final saved = await storage.getString('community_guest_hidden_v2_$scope');
+      if (saved == null) {
+        final legacy =
+            await storage.getStringList('community_guest_hidden_authors_v1');
+        _hidden.addEntries(
+            (legacy ?? const <String>[]).map((k) => MapEntry(k, null)));
+      } else {
+        final entries = jsonDecode(saved) as Map<String, dynamic>;
+        _hidden
+          ..clear()
+          ..addAll(entries.map((key, value) => MapEntry(
+              key, value is String ? DateTime.tryParse(value) : null)));
+      }
+    } catch (_) {
+      // As with guest reactions, private browsing may allow only session state.
+    }
+    return _hidden;
+  }
+
+  Future<void> _updateHidden(String scope,
+      {String? hide, Set<String>? restore}) async {
+    final hidden = await _hiddenAuthors(scope);
+    if (hide != null) hidden[hide] = DateTime.now().toUtc();
+    if (restore != null) hidden.removeWhere((key, _) => restore.contains(key));
+    try {
+      await SharedPreferencesAsync().setString(
+          'community_guest_hidden_v2_$scope',
+          jsonEncode(hidden
+              .map((key, date) => MapEntry(key, date?.toIso8601String()))));
+    } catch (_) {
+      // Do not resurrect restored entries when storage is blocked.
+      _sessionOnly = true;
+    }
+  }
 
   static Future<String?> _readStored() =>
       SharedPreferencesAsync().getString(_storageKey);
@@ -208,13 +276,51 @@ class CommunityStoryService {
       if (items.isNotEmpty || cursor == null) {
         return CommunityPage(items: items, nextCursor: cursor);
       }
-      // The entire page may have been removed since the last dashboard visit.
+      // A whole page can consist of removed stories or hidden authors.
     } while (true);
   }
 
   Future<CommunityPost?> get(String id) async {
     final db = await _session();
     return db.loadPost(await db.read(db.root(id)));
+  }
+
+  Future<CommunityHiddenAuthor> hideAuthor(CommunityPost post) async {
+    final author = post._author;
+    if (post.isMine || author == null) {
+      throw const CommunityStoryException('invalid-argument');
+    }
+    final db = await _session();
+    if (author.reader != await db.reader) {
+      throw const CommunityStoryException('permission-denied');
+    }
+    if (post.isExpired) throw const CommunityStoryException('not-found');
+    await db.hideAuthor(author.key);
+    return CommunityHiddenAuthor(reader: author.reader, key: author.key);
+  }
+
+  Future<List<CommunityHiddenAuthor>> hiddenAuthors() async {
+    final db = await _session();
+    final reader = await db.reader;
+    final dates = await db.hiddenAuthorDates();
+    final authors = [
+      for (final entry in dates.entries)
+        CommunityHiddenAuthor(
+            reader: reader, key: entry.key, hiddenAt: entry.value),
+    ];
+    authors.sort((a, b) => (b.hiddenAt?.millisecondsSinceEpoch ?? 0)
+        .compareTo(a.hiddenAt?.millisecondsSinceEpoch ?? 0));
+    return authors;
+  }
+
+  Future<void> restoreAuthors(List<CommunityHiddenAuthor> authors) async {
+    if (authors.isEmpty) return;
+    final db = await _session();
+    final reader = await db.reader;
+    if (authors.any((entry) => entry._reader != reader)) {
+      throw const CommunityStoryException('permission-denied');
+    }
+    await db.restoreAuthors(authors.map((entry) => entry._key).toSet());
   }
 
   Future<CommunityPost> publish(String value,
@@ -247,10 +353,26 @@ class CommunityStoryService {
     return db.requirePost(path);
   }
 
+  // Older communityMedia endpoints accept only bare WAV. Probe without
+  // sending any audio so publishing never needs two uploads.
+  Future<bool> _acceptsCompressedVoice() async {
+    try {
+      final response = await _client
+          .head(_mediaUrl.replace(queryParameters: {'voice': 'gzip'}))
+          .timeout(const Duration(seconds: 3));
+      return response.statusCode == 204;
+    } on TimeoutException {
+      return false;
+    } on http.ClientException {
+      return false;
+    }
+  }
+
   Future<CommunityPost> publishMedia(
     String value, {
     required CommunityMedia media,
     required Uint8List bytes,
+    Uint8List? compressedVoice,
     required String language,
     required String requestId,
   }) async {
@@ -261,18 +383,23 @@ class CommunityStoryService {
     final db = await _session();
     final uid = await db.writer();
     final id = _digest(['post', uid, requestId]);
+    final useGzip = media == CommunityMedia.voice &&
+        compressedVoice != null &&
+        compressedVoice.isNotEmpty &&
+        compressedVoice.length < bytes.length &&
+        await _acceptsCompressedVoice();
     try {
       final response = await _client
           .post(_mediaUrl,
               headers: {
                 'Authorization': 'Bearer ${db.token}',
-                'Content-Type': media.mime,
+                'Content-Type': useGzip ? 'application/gzip' : media.mime,
                 'Accept-Language': language,
                 'X-Request-Id': requestId,
                 if (text.isNotEmpty)
                   'X-Community-Caption': base64Encode(utf8.encode(text)),
               },
-              body: bytes)
+              body: useGzip ? compressedVoice : bytes)
           .timeout(const Duration(seconds: 60));
       final result = jsonDecode(response.body);
       if (result is! Map) throw const FormatException();
@@ -300,7 +427,10 @@ class CommunityStoryService {
     if (type == null || post.isExpired) {
       throw const CommunityStoryException('not-found');
     }
-    final url = _mediaUrl.replace(queryParameters: {'id': post.id});
+    final url = _mediaUrl.replace(queryParameters: {
+      'id': post.id,
+      if (type == CommunityMedia.voice) 'voice': 'gzip',
+    });
     final response =
         await _client.get(url).timeout(const Duration(seconds: 30));
     if (response.statusCode == 404 || post.isExpired) {

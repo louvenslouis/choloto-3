@@ -1,4 +1,5 @@
 import '/auth/firebase_auth/auth_util.dart';
+import '/components/public_username_builder.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -437,25 +438,13 @@ class _BingoPublicCommentsSheetState extends State<_BingoPublicCommentsSheet> {
             child: Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _comments.isEmpty
-                            ? localizations.getText('bingo_story_comments')
-                            : '${localizations.getText('bingo_story_comments')} · ${_comments.length}${_hasMore ? '+' : ''}',
-                        style: theme.titleLarge.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      SizedBox(height: tokens.spacing.xs),
-                      Text(
-                        localizations.getText('bingo_comments_anonymous'),
-                        style: theme.bodySmall.copyWith(
-                          color: theme.primaryText.withValues(alpha: 0.72),
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    _comments.isEmpty
+                        ? localizations.getText('bingo_story_comments')
+                        : '${localizations.getText('bingo_story_comments')} · ${_comments.length}${_hasMore ? '+' : ''}',
+                    style: theme.titleLarge.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -737,32 +726,37 @@ class BingoPublicCommentCard extends StatelessWidget {
                 comment: comment,
                 radius: 18.0,
               ),
-              if (canDelete || commentDate != null) ...[
-                SizedBox(width: tokens.spacing.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (canDelete)
-                        Text(
-                          localizations.getText('bingo_comment_you'),
-                          style: theme.labelLarge.copyWith(
-                            color: theme.primaryText,
-                            fontWeight: FontWeight.w700,
-                          ),
+              SizedBox(width: tokens.spacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    PublicUsernameBuilder(
+                      author: comment.publicUsername,
+                      builder: (name) => name == null && !canDelete
+                          ? const SizedBox.shrink()
+                          : Text(
+                              name ??
+                                  localizations.getText('bingo_comment_you'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.labelLarge.copyWith(
+                                color: theme.primaryText,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                    ),
+                    if (commentDate != null)
+                      Text(
+                        dateTimeFormat('relative', commentDate,
+                            locale: localizations.languageCode),
+                        style: theme.labelSmall.copyWith(
+                          color: theme.primaryText.withValues(alpha: 0.72),
                         ),
-                      if (commentDate != null)
-                        Text(
-                          dateTimeFormat('relative', commentDate,
-                              locale: localizations.languageCode),
-                          style: theme.labelSmall.copyWith(
-                            color: theme.primaryText.withValues(alpha: 0.72),
-                          ),
-                        ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
-              ],
+              ),
             ],
           ),
           SizedBox(height: tokens.spacing.sm),

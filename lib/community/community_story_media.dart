@@ -21,7 +21,7 @@ class CommunityStoryMedia extends StatefulWidget {
     required this.load,
     this.maxImageHeight = double.infinity,
     this.reader = false,
-    this.onImageReady,
+    this.onArtworkReady,
     this.holdVoice = false,
     this.onVoiceProgress,
     this.durationMs,
@@ -31,7 +31,7 @@ class CommunityStoryMedia extends StatefulWidget {
   final Future<Uint8List> Function() load;
   final double maxImageHeight;
   final int? durationMs;
-  final VoidCallback? onImageReady;
+  final ValueChanged<Widget>? onArtworkReady;
   final bool holdVoice;
   final ValueChanged<double>? onVoiceProgress;
 
@@ -69,7 +69,7 @@ class _CommunityStoryMediaState extends State<CommunityStoryMedia> {
 
   Future<SupportAudio> _loadAudio() async {
     final audio = SupportAudio.fromWav(await widget.load());
-    if (widget.reader) {
+    if (mounted && widget.reader) {
       final data = ByteData.sublistView(audio.bytes, 44);
       final samples = data.lengthInBytes ~/ 2;
       _peaks = List.generate(64, (i) {
@@ -79,6 +79,9 @@ class _CommunityStoryMediaState extends State<CommunityStoryMedia> {
         }
         return (255 * math.sqrt(peak / 32768)).round();
       });
+      final color = FlutterFlowTheme.of(context).primary;
+      widget.onArtworkReady
+          ?.call(CustomPaint(painter: VoiceWave(_peaks, 0, color, color)));
     }
     return audio;
   }
@@ -165,7 +168,12 @@ class _CommunityStoryMediaState extends State<CommunityStoryMedia> {
                 if (reader && frame != null && !_decoded) {
                   _decoded = true;
                   WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) widget.onImageReady?.call();
+                    if (!mounted || _image == null) return;
+                    widget.onArtworkReady?.call(Image(
+                      image: _image!,
+                      fit: BoxFit.cover,
+                      excludeFromSemantics: true,
+                    ));
                   });
                 }
                 return IgnorePointer(child: child);

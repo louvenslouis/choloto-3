@@ -22,9 +22,10 @@ class _Stories extends Fake implements CommunityStoryService {
   final createdAt = DateTime.now();
   String? text = 'Bon dimanche !';
   DateTime? suspendedUntil;
+  CommunityHiddenAuthor? hidden;
 
   @override
-  Future<CommunityPost?> get(String id) async => text == null
+  Future<CommunityPost?> get(String id) async => text == null || hidden != null
       ? null
       : CommunityPost(
           id: id,
@@ -35,7 +36,20 @@ class _Stories extends Fake implements CommunityStoryService {
           commentCount: 5,
           liked: false,
           isMine: AppStateNotifier.instance.user?.uid == 'owner',
+          author: (reader: 'reader', key: 'private'),
         );
+
+  @override
+  Future<CommunityHiddenAuthor> hideAuthor(CommunityPost post) async =>
+      hidden = const CommunityHiddenAuthor(reader: 'reader', key: 'private');
+  @override
+  Future<List<CommunityHiddenAuthor>> hiddenAuthors() async =>
+      [if (hidden != null) hidden!];
+  @override
+  Future<void> restoreAuthors(List<CommunityHiddenAuthor> authors) async {
+    expect(authors.single, same(hidden));
+    hidden = null;
+  }
 
   @override
   Future<CommunityPost> edit(CommunityPost original, String edited) async {
@@ -53,6 +67,57 @@ class _Stories extends Fake implements CommunityStoryService {
 }
 
 void main() {
+  testWidgets('undo and manage a hidden story even when no story is left',
+      (tester) async {
+    final stories = _Stories();
+    final session = AppStateNotifier.instance;
+    final previous = session.user;
+    session.update(_User(null));
+    addTearDown(() => session.user = previous);
+    await tester.pumpWidget(MaterialApp(
+      theme: DarkModeTheme().materialTheme,
+      locale: const Locale('en'),
+      supportedLocales: const [Locale('en')],
+      localizationsDelegates: const [FFLocalizationsDelegate()],
+      home: CommunityStoryViewer(
+        initialStoryId: 'only',
+        service: stories,
+        shareUri: Uri.parse,
+        onClose: () {},
+      ),
+    ));
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder item) async {
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+    }
+
+    final menu = find.byIcon(Icons.more_vert_rounded);
+    Future<void> hide() async {
+      await tap(menu);
+      await tap(find.text('Hide posts from this person'));
+      await tap(find.text('Hide'));
+      expect(find.text(stories.text!), findsNothing);
+      expect(find.text('Undo'), findsOneWidget);
+    }
+
+    await hide();
+    await tap(find.text('Undo'));
+    expect(find.text(stories.text!), findsOneWidget);
+    await hide();
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    await tap(menu);
+    await tap(find.text('Hidden people'));
+    expect(find.text('Unknown date'), findsOneWidget);
+    expect(find.text('private'), findsNothing);
+    expect(find.text('Unhide all'), findsNothing);
+    await tap(find.text('Unhide'));
+    expect(find.text('No one hidden'), findsOneWidget);
+    await tap(find.byType(CloseButton));
+    expect(find.text(stories.text!), findsOneWidget);
+  });
+
   for (final (language, manage, edit, remove, cancel) in [
     (
       'fr',
@@ -102,6 +167,10 @@ void main() {
         Future<void> select(String label) async {
           await tester.tap(find.byTooltip(manage));
           await tester.pumpAndSettle();
+          expect(
+              find.byWidgetPredicate(
+                  (w) => w is PopupMenuItem<String> && w.value == 'hide'),
+              findsNothing);
           await tester.tap(find.text(label));
           await tester.pumpAndSettle();
         }

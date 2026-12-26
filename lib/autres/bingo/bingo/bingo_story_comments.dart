@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '/components/public_username_builder.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
@@ -230,27 +231,30 @@ class _CommentBubble extends StatelessWidget {
           SizedBox(width: sp.sm + sp.xs * focus),
           Flexible(
             fit: single ? FlexFit.loose : FlexFit.tight,
-            child: Text.rich(
-              TextSpan(children: [
-                if (owned)
-                  TextSpan(
-                    text: "${strings.getText('bingo_comment_you')}  ",
-                    style: style.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: t.vip.goldLight,
+            child: PublicUsernameBuilder(
+              author: comment.publicUsername,
+              builder: (name) => Text.rich(
+                TextSpan(children: [
+                  if (name != null || owned)
+                    TextSpan(
+                      text: "${name ?? strings.getText('bingo_comment_you')}  ",
+                      style: style.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: t.vip.goldLight,
+                      ),
                     ),
-                  ),
-                TextSpan(text: comment.text),
-              ]),
-              key: front
-                  ? const ValueKey('bingo-story-comment-preview-text')
-                  : null,
-              maxLines: front ? 2 : 1,
-              overflow: TextOverflow.ellipsis,
-              style: style.copyWith(
-                height: 1.18,
-                color: theme.primaryText.withValues(alpha: 1 - depth * .09),
-                fontWeight: FontWeight.w600,
+                  TextSpan(text: comment.text),
+                ]),
+                key: front
+                    ? const ValueKey('bingo-story-comment-preview-text')
+                    : null,
+                maxLines: front ? 2 : 1,
+                overflow: TextOverflow.ellipsis,
+                style: style.copyWith(
+                  height: 1.18,
+                  color: theme.primaryText.withValues(alpha: 1 - depth * .09),
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),
