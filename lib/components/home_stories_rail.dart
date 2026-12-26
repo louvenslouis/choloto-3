@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
+import 'community_story_artwork.dart';
 import 'home_story_bubble.dart';
 
 class HomeStoriesRail extends StatelessWidget {
@@ -92,9 +93,8 @@ class HomeStoriesRail extends StatelessWidget {
             child: HomeStoryCover(
               id: 'community-story',
               label: strings.getText('community_title'),
-              captionHorizontalInset: tokens.spacing.xs / 2,
-              illustration: Icon(Icons.groups_rounded,
-                  size: tokens.spacing.xl, color: tokens.vip.goldLight),
+              illustration: const FractionallySizedBox(
+                  widthFactor: 1.15, child: CommunityStoryArtwork()),
             ),
           ),
         ];

@@ -332,6 +332,42 @@ void main() {
     expect(first.disposals, 1);
     expect(second.disposals, 1);
   });
+  testWidgets('holding a story resumes only an already playing voice',
+      (tester) async {
+    final player = FakeAudioPlayer();
+    final progress = <double>[];
+    Future<void> show({required bool held}) async {
+      await tester.pumpWidget(localizedApp(
+          locale: const Locale('fr'),
+          brightness: Brightness.dark,
+          child: SupportAudioPlayer(
+              held: held,
+              onProgress: progress.add,
+              playerFactory: () => player,
+              load: () async => SupportAudio.fromPcm(Uint8List(16000)))));
+      await tester.pumpAndSettle();
+    }
+
+    await show(held: true);
+    await show(held: false);
+    expect(player.plays, 0);
+    await tester.tap(find.byKey(const ValueKey('support-audio-play')));
+    await tester.pumpAndSettle();
+    player.positions.add(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(progress.last, .5);
+    await show(held: true);
+    expect(player.pauses, 1);
+    await show(held: false);
+    expect(player.plays, 2);
+    expect(player.sources, 1);
+    player.positions.add(const Duration(seconds: 1));
+    await tester.pump();
+    expect(progress.last, lessThan(1));
+    player.completions.add(null);
+    await tester.pump();
+    expect(progress.last, 1);
+  });
   testWidgets('automatic limit creates a draft without sending',
       (tester) async {
     final recorder = FakeVoiceRecorder();

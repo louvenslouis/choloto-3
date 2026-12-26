@@ -4,6 +4,7 @@ import '/auth/firebase_auth/auth_util.dart';
 import '/backend/backend.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
+import '/stories/story_comment_button.dart';
 import '/stories/story_viewer_shell.dart';
 import '/settings/authentification/authentification_widget.dart';
 import 'package:flutter/material.dart';
@@ -273,7 +274,6 @@ class _BingoStoryEngagementBar extends StatelessWidget {
     final feedbackColor = commentFeedbackIsError ? theme.error : theme.success;
     final commentAction = onCommentPressed ?? onViewComments;
     final adminInteractionAction = onViewComments ?? commentAction;
-    final commentHint = localizations.getText('bingo_comment_short');
 
     return SafeArea(
       child: Align(
@@ -399,45 +399,10 @@ class _BingoStoryEngagementBar extends StatelessWidget {
                 ),
               if (commentAction != null) ...[
                 if (onReaction != null) SizedBox(height: tokens.spacing.sm),
-                Material(
-                  key: const ValueKey('bingo-story-comments-open'),
-                  color: theme.primaryBackground,
-                  borderRadius: BorderRadius.circular(tokens.radius.full),
-                  clipBehavior: Clip.antiAlias,
-                  child: Ink(
-                    decoration: BoxDecoration(
-                      gradient: tokens.home.surface,
-                      borderRadius: BorderRadius.circular(tokens.radius.full),
-                      border: Border.all(
-                          color: tokens.home.mutedText.withValues(alpha: .2)),
-                    ),
-                    child: InkWell(
-                      key: const ValueKey('bingo-story-comment-open'),
-                      onTap: commentEnabled ? commentAction : null,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                            minHeight: kMinInteractiveDimension),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                              horizontal: tokens.spacing.md,
-                              vertical: tokens.spacing.sm),
-                          child: Row(children: [
-                            Icon(Icons.chat_bubble_outline_rounded,
-                                size: 20, color: tokens.home.mutedText),
-                            SizedBox(width: tokens.spacing.sm),
-                            Expanded(
-                                child: Text(commentHint,
-                                    style: theme.labelLarge.copyWith(
-                                        color: commentEnabled
-                                            ? tokens.home.mutedText
-                                            : theme.secondaryText))),
-                            Icon(Icons.chevron_right_rounded,
-                                size: 20, color: tokens.home.mutedText),
-                          ]),
-                        ),
-                      ),
-                    ),
-                  ),
+                StoryCommentButton(
+                  surfaceKey: const ValueKey('bingo-story-comments-open'),
+                  actionKey: const ValueKey('bingo-story-comment-open'),
+                  onTap: commentEnabled ? commentAction : null,
                 ),
               ],
             ],

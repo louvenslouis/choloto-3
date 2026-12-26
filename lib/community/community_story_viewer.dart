@@ -5,15 +5,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '/autres/bingo/bingo/bingo_ball_backdrop.dart';
+import '/components/community_story_artwork.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
 import '/flutter_flow/nav/nav.dart';
-import 'community_story_service.dart';
+import '/stories/story_action.dart';
+import '/stories/story_artwork.dart';
+import '/stories/story_body.dart';
+import '/stories/story_comment_button.dart';
 import '/stories/story_viewer_shell.dart';
 import 'community_story_comments.dart';
 import 'community_story_composer.dart';
-import 'community_story_messages.dart';
+import 'community_story_content.dart';
 import 'community_story_media.dart';
+import 'community_story_messages.dart';
+import 'community_story_service.dart';
 
 class CommunityStoryViewer extends StatefulWidget {
   const CommunityStoryViewer({
@@ -34,7 +41,7 @@ class CommunityStoryViewer extends StatefulWidget {
 }
 
 class _CommunityStoryViewerState extends State<CommunityStoryViewer>
-    with WidgetsBindingObserver {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   CommunityStoryService get _service =>
       widget.service ?? CommunityStoryService.instance;
   final _posts = <CommunityPost>[];
@@ -45,6 +52,22 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
   String? _error;
   bool _loading = false;
   bool _busy = false;
+  late final _progress = AnimationController(
+    vsync: this,
+    animationBehavior: AnimationBehavior.preserve,
+  )..addStatusListener((status) {
+      if (status == AnimationStatus.completed &&
+          _post?.media != CommunityMedia.voice) {
+        _next();
+      }
+    });
+  String? _currentId;
+  bool _ready = false;
+  bool _active = true;
+  bool _routeVisible = true;
+  bool _manual = false;
+  final _pointers = <int>{};
+  bool _holdVoice = false;
   Timer? _expiry;
   String? _memberUid;
   String? get _currentMemberUid {
@@ -53,6 +76,48 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
   }
 
   CommunityPost? get _post => _posts.isEmpty ? null : _posts[_index];
+
+  bool get _canAdvance =>
+      _active &&
+      _routeVisible &&
+      !_manual &&
+      !_busy &&
+      !_loading &&
+      _error == null &&
+      _pointers.isEmpty;
+
+  void _syncProgress() {
+    final post = _post;
+    if (post?.id != _currentId) {
+      _currentId = post?.id;
+      _ready = post?.media == null;
+      _progress.reset();
+    }
+    if (post == null || !_ready || !_canAdvance || post.isExpired) {
+      _progress.stop();
+      return;
+    }
+    if (!_progress.isAnimating && !_progress.isCompleted) {
+      _progress.duration = Duration(
+          milliseconds: math.max(7000, post.text.characters.length * 70));
+      _progress.forward();
+    }
+  }
+
+  void _release(PointerEvent event) {
+    _pointers.remove(event.pointer);
+    if (_pointers.isEmpty && _holdVoice) setState(() => _holdVoice = false);
+    _syncProgress();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeVisible = ModalRoute.isCurrentOf(context) ?? true;
+    _manual = MediaQuery.accessibleNavigationOf(context) ||
+        MediaQuery.disableAnimationsOf(context);
+    _syncProgress();
+  }
 
   @override
   void initState() {
@@ -107,15 +172,19 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    _active = state == AppLifecycleState.resumed;
+    if (_active) {
       _pruneExpired();
       _refreshCurrent();
+    } else {
+      _progress.stop();
     }
   }
 
   @override
   void dispose() {
     _expiry?.cancel();
+    _progress.dispose();
     AppStateNotifier.instance.removeListener(_sessionChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -132,6 +201,7 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
           : math.max(0, math.min(_index, _posts.length - 1));
     });
     _scheduleExpiry();
+    _syncProgress();
     if (_posts.isEmpty && _cursor != null && !_loading && _error == null) {
       _load();
     }
@@ -152,6 +222,7 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
       _loading = true;
       _error = null;
     });
+    _syncProgress();
     try {
       final id = widget.initialStoryId;
       if (id != null) {
@@ -184,18 +255,33 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
   }
 
   void _previous() {
-    if (!_loading && _index > 0) setState(() => _index--);
+    if (_loading || _busy) return;
+    if (_index > 0) {
+      setState(() {
+        _index--;
+        _error = null;
+      });
+    } else if (_post?.media != CommunityMedia.voice) {
+      _progress.reset();
+    }
+    _syncProgress();
   }
 
   void _next() {
-    if (_loading) return;
+    if (_loading || _busy) return;
     if (_index + 1 < _posts.length) {
       setState(() => _index++);
+      _syncProgress();
     } else if (_cursor != null) {
       _load(advance: true);
     } else {
-      widget.onClose();
+      _close();
     }
+  }
+
+  void _close() {
+    _progress.stop();
+    widget.onClose();
   }
 
   void _update(CommunityPost post) {
@@ -219,6 +305,7 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
       return;
     }
     setState(() => _busy = true);
+    _syncProgress();
     try {
       await action();
     } catch (error) {
@@ -231,7 +318,10 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
         _notice(code == 'unavailable' ? l.communityOffline : l.communityError);
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        _syncProgress();
+      }
     }
   }
 
@@ -334,6 +424,8 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
     final tokens = theme.designToken;
     final l = FFLocalizations.of(context);
     final post = _post;
+    final title = l.getText('community_title');
+    final close = l.getText('story_close');
     final prev = l.getVariableText(
         frText: 'Statut précédent',
         crText: 'Estati anvan an',
@@ -348,35 +440,46 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
 
     return Scaffold(
       backgroundColor: theme.primaryBackground,
-      body: StoryViewerShell(
-        frameKey: const ValueKey('community-story-viewer'),
-        keyPrefix: 'community',
-        title: l.getText('community_title'),
-        avatar: CircleAvatar(
-            backgroundColor: tokens.home.panelEdge,
-            foregroundColor: theme.primary,
-            child: const Icon(Icons.groups_rounded)),
-        publishedAt: post?.createdAt,
-        headerDetailColor: tokens.home.mutedText,
-        storyCount: math.min(segmentWindow, _posts.length - segmentStart),
-        currentStoryIndex: _index - segmentStart,
-        progressAnimation: const AlwaysStoppedAnimation(1),
-        previousLabel: prev,
-        nextLabel: next,
-        closeLabel: l.getText('story_close'),
-        onPreviousStory: _previous,
-        onNextStory: _next,
-        onClose: widget.onClose,
-        navigationEnabled: post != null && !_busy && !_loading,
-        background: DecoratedBox(
-            decoration:
-                BoxDecoration(gradient: tokens.background.homeGradient)),
-        child: SafeArea(
-            child: Padding(
-          padding: EdgeInsets.fromLTRB(
-              tokens.spacing.md, 88, tokens.spacing.md, tokens.spacing.md),
-          child: post == null ? _buildEmpty() : _buildPost(post, prev, next),
-        )),
+      body: Listener(
+        onPointerDown: (event) {
+          _pointers.add(event.pointer);
+          _progress.stop();
+        },
+        onPointerUp: _release,
+        onPointerCancel: _release,
+        child: StoryViewerShell(
+          frameKey: const ValueKey('community-story-viewer'),
+          keyPrefix: 'community',
+          title: title,
+          avatar: const StoryAvatar(child: CommunityStoryArtwork()),
+          headerAction: post == null ? null : _buildMenu(post),
+          publishedAge: post == null ? null : l.storyAge(post.createdAt),
+          // Keep the portrait controls usable on short landscape displays.
+          aspectRatio: math.max(cholotoStoryAspectRatio,
+              320 / math.max(1, MediaQuery.sizeOf(context).height)),
+          publishedAt: post?.createdAt,
+          headerDetailColor: tokens.home.mutedText,
+          storyCount: math.min(segmentWindow, _posts.length - segmentStart),
+          currentStoryIndex: _index - segmentStart,
+          progressAnimation: _manual && post?.media != CommunityMedia.voice
+              ? const AlwaysStoppedAnimation(1)
+              : _progress,
+          previousLabel: prev,
+          nextLabel: next,
+          closeLabel: close,
+          onPreviousStory: _previous,
+          onNextStory: _next,
+          onClose: _close,
+          onPause: () {
+            if (_post?.media == CommunityMedia.voice) {
+              setState(() => _holdVoice = true);
+            }
+          },
+          navigationEnabled: post != null && !_busy && !_loading,
+          background: BingoStoryBackdrop(progress: _progress),
+          child: StoryBody.belowHeader(
+              context, post == null ? _buildEmpty() : _buildPost(post)),
+        ),
       ),
     );
   }
@@ -386,229 +489,224 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
     final theme = FlutterFlowTheme.of(context);
     return Center(
         child: SingleChildScrollView(
+            padding: EdgeInsets.all(theme.designToken.spacing.md),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-      if (_loading)
-        CircularProgressIndicator(color: theme.primary)
-      else ...[
-        Text(
-            _error == null
-                ? (widget.initialStoryId != null
-                    ? l.unavailableStory
-                    : l.getVariableText(
-                        frText: 'Aucun statut pour le moment.',
-                        crText: 'Pa gen estati pou kounye a.',
-                        enText: 'No statuses yet.'))
-                : (_error == 'unavailable'
-                    ? l.communityOffline
-                    : l.communityError),
-            textAlign: TextAlign.center,
-            style: theme.bodyLarge),
-        if (_error != null || widget.initialStoryId == null)
-          TextButton(onPressed: _load, child: Text(l.getText('story_retry'))),
-      ],
-    ])));
+              if (_loading)
+                CircularProgressIndicator(color: theme.primary)
+              else ...[
+                SizedBox(
+                    width: theme.designToken.spacing.xl * 3,
+                    child: const CommunityStoryArtwork()),
+                SizedBox(height: theme.designToken.spacing.lg),
+                CommunityStoryFrame(
+                    child: Padding(
+                        padding: EdgeInsets.all(theme.designToken.spacing.md),
+                        child: Text(
+                            _error == null
+                                ? (widget.initialStoryId != null
+                                    ? l.unavailableStory
+                                    : l.getVariableText(
+                                        frText: 'Aucun statut pour le moment.',
+                                        crText: 'Pa gen estati pou kounye a.',
+                                        enText: 'No statuses yet.'))
+                                : (_error == 'unavailable'
+                                    ? l.communityOffline
+                                    : l.communityError),
+                            textAlign: TextAlign.center,
+                            style: theme.titleLarge))),
+                if (_error != null || widget.initialStoryId == null) ...[
+                  SizedBox(height: theme.designToken.spacing.md),
+                  StoryAction(
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: l.getText('story_retry')),
+                ],
+              ],
+            ])));
   }
 
-  Widget _buildPost(CommunityPost post, String previous, String next) {
-    final theme = FlutterFlowTheme.of(context);
-    final tokens = theme.designToken;
+  void _comments(CommunityPost post, {bool autofocus = false}) {
+    _act(
+        post,
+        () => showCommunityComments(
+            context: context,
+            autofocus: autofocus,
+            service: _service,
+            post: post,
+            onPostUpdated: _update));
+  }
+
+  Widget _buildPost(CommunityPost post) {
     final l = FFLocalizations.of(context);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Expanded(child: LayoutBuilder(builder: (context, constraints) {
-        final media = post.media;
-        return Center(
-          child: SingleChildScrollView(
-            key: ValueKey(post.id),
-            padding: EdgeInsets.symmetric(vertical: tokens.spacing.sm),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              if (media != null)
-                CommunityStoryMedia(
-                  type: media,
-                  durationMs: post.durationMs,
-                  load: () => _service.loadMedia(post),
-                  maxImageHeight: math.max(
-                      kMinInteractiveDimension,
-                      constraints.maxHeight -
-                          tokens.spacing.md -
-                          (post.text.isEmpty ? 0 : tokens.spacing.xl * 2)),
-                ),
-              if (post.text.isNotEmpty)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                      tokens.spacing.sm,
-                      media == null ? 0 : tokens.spacing.md,
-                      tokens.spacing.sm,
-                      0),
-                  child: Text(post.text,
-                      style: (media != null
-                              ? theme.bodyLarge
-                              : post.text.length <= 90
-                                  ? theme.headlineLarge
-                                  : theme.titleLarge)
-                          .copyWith(height: 1.35),
-                      textAlign: TextAlign.center),
-                ),
-            ]),
-          ),
-        );
-      })),
-      if (_loading)
-        const LinearProgressIndicator()
-      else if (_error != null)
-        TextButton.icon(
-            onPressed: () => _load(advance: true),
-            icon: const Icon(Icons.refresh_rounded),
-            label: Text(l.getText('story_retry'))),
-      if (_posts.length > 1 || _cursor != null)
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          IconButton(
-              tooltip: previous,
-              onPressed: _index > 0 && !_loading && !_busy ? _previous : null,
-              icon: const Icon(Icons.chevron_left_rounded)),
-          IconButton(
-              tooltip: next,
-              onPressed: !_loading && !_busy ? _next : null,
-              icon: const Icon(Icons.chevron_right_rounded)),
-        ]),
-      _buildActions(post),
-    ]);
+    final type = post.media;
+    return StoryBody(
+      onPrevious: _previous,
+      onNext: _next,
+      onClose: _close,
+      onSwipeUp: () => _comments(post),
+      footer: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (_loading)
+          const LinearProgressIndicator()
+        else if (_error != null)
+          TextButton.icon(
+              onPressed: () => _load(advance: true),
+              icon: const Icon(Icons.refresh_rounded),
+              label: Text(l.getText('story_retry'))),
+        _buildActions(post),
+      ]),
+      child: CommunityStoryContent(
+        key: ValueKey(post.id),
+        post: post,
+        media: type == null
+            ? null
+            : CommunityStoryMedia(
+                type: type,
+                durationMs: post.durationMs,
+                load: () => _service.loadMedia(post),
+                reader: true,
+                onImageReady: () {
+                  if (!mounted || _currentId != post.id) return;
+                  _ready = true;
+                  _syncProgress();
+                },
+                holdVoice: _holdVoice,
+                onVoiceProgress: (value) {
+                  if (!mounted || _currentId != post.id) return;
+                  _progress.value = value;
+                  if (value == 1 && _canAdvance) _next();
+                },
+              ),
+      ),
+    );
   }
 
-  Widget _buildActions(CommunityPost post) {
+  Widget _buildMenu(CommunityPost post) {
     final l = FFLocalizations.of(context);
     final theme = FlutterFlowTheme.of(context);
     final tokens = theme.designToken;
     final report = l.getVariableText(
         frText: 'Signaler', crText: 'Siyale', enText: 'Report');
     final reported = _reported.contains(post.id);
-    return DecoratedBox(
-      decoration: tokens.home.panel,
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: tokens.spacing.xs),
-        child: Wrap(
-          alignment: WrapAlignment.spaceEvenly,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _CountAction(
-                icon: post.liked
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                count: post.likeCount,
-                selected: post.liked,
-                label: post.liked
+    return PopupMenuButton<String>(
+      icon: const Icon(Icons.more_vert_rounded),
+      color: theme.secondaryBackground,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.radius.md)),
+      tooltip: post.isMine
+          ? l.getVariableText(
+              frText: 'Gérer mon statut',
+              enText: 'Manage my status',
+              crText: 'Jere estati mwen')
+          : MaterialLocalizations.of(context).showMenuTooltip,
+      enabled: !_busy,
+      onSelected: (action) => action == 'report'
+          ? _report(post, report)
+          : _act(post, () => _manage(post, action)),
+      itemBuilder: (_) => [
+        if (post.isMine)
+          PopupMenuItem(
+              value: 'edit',
+              child: Text(l.editStatus, style: theme.bodyMedium)),
+        if (post.isMine)
+          PopupMenuItem(
+              value: 'delete',
+              child: Text(l.deleteStatus,
+                  style: theme.bodyMedium.copyWith(color: theme.error))),
+        PopupMenuItem(
+            value: 'report',
+            enabled: !reported,
+            child: Text(
+                reported
                     ? l.getVariableText(
-                        frText: 'Retirer la mention J’aime',
-                        crText: 'Retire renmen an',
-                        enText: 'Unlike')
-                    : l.getVariableText(
-                        frText: 'J’aime', crText: 'Renmen', enText: 'Like'),
-                onTap: _busy
-                    ? null
-                    : () => _act(
-                        post,
-                        () async => _update(
-                            await _service.setLiked(post.id, !post.liked)))),
-            _CountAction(
-                icon: Icons.chat_bubble_outline_rounded,
-                count: post.commentCount,
-                label: l.getText('bingo_story_comments'),
-                onTap: _busy
-                    ? null
-                    : () => _act(
-                        post,
-                        () => showCommunityComments(
-                            context: context,
-                            service: _service,
-                            post: post,
-                            onPostUpdated: _update))),
-            Builder(
-                builder: (anchor) => IconButton(
-                    tooltip: l.getVariableText(
-                        frText: 'Partager', crText: 'Pataje', enText: 'Share'),
+                        frText: 'Signalé',
+                        crText: 'Siyale deja',
+                        enText: 'Reported')
+                    : report,
+                style: theme.bodyMedium.copyWith(
+                    color:
+                        reported ? theme.secondaryText : theme.primaryText))),
+      ],
+    );
+  }
+
+  Widget _buildActions(CommunityPost post) {
+    final l = FFLocalizations.of(context);
+    final theme = FlutterFlowTheme.of(context);
+    final tokens = theme.designToken;
+    final s = tokens.spacing;
+    final share = l.getVariableText(
+        frText: 'Partager', crText: 'Pataje', enText: 'Share');
+    final like =
+        l.getVariableText(frText: 'J’aime', crText: 'Renmen', enText: 'Like');
+    final reactions = [
+      Tooltip(
+        message: post.liked
+            ? l.getVariableText(
+                frText: 'Retirer la mention J’aime',
+                crText: 'Retire renmen an',
+                enText: 'Unlike')
+            : like,
+        child: StoryAction(
+          key: const ValueKey('community-like'),
+          label: like,
+          icon: Icon(Icons.favorite_rounded,
+              size: 20, color: tokens.home.foil[2]),
+          amethyst: true,
+          selected: post.liked,
+          count: post.likeCount,
+          onPressed: _busy
+              ? null
+              : () => _act(
+                  post,
+                  () async =>
+                      _update(await _service.setLiked(post.id, !post.liked))),
+        ),
+      ),
+      Tooltip(
+        message: l.getText('bingo_story_comments'),
+        child: StoryAction(
+          key: const ValueKey('community-comments'),
+          label:
+              l.getVariableText(frText: 'Lire', crText: 'Li', enText: 'Read'),
+          icon: Icon(Icons.forum_rounded,
+              size: 20, color: tokens.home.bluePrism.last),
+          selected: false,
+          count: post.commentCount,
+          onPressed: _busy ? null : () => _comments(post),
+        ),
+      ),
+    ];
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Tooltip(
+          message: share,
+          child: Builder(
+              builder: (anchor) => StoryAction(
+                    key: const ValueKey('community-story-share'),
+                    label: share,
                     onPressed: _busy
                         ? null
                         : () => _act(post, () => _share(post, anchor)),
-                    icon: const Icon(Icons.share_outlined))),
-            if (post.isMine)
-              PopupMenuButton<String>(
-                color: theme.secondaryBackground,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(tokens.radius.md)),
-                tooltip: l.getVariableText(
-                    frText: 'Gérer mon statut',
-                    enText: 'Manage my status',
-                    crText: 'Jere estati mwen'),
-                enabled: !_busy,
-                onSelected: (action) => action == 'report'
-                    ? _report(post, report)
-                    : _act(post, () => _manage(post, action)),
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                      value: 'edit',
-                      child: Text(l.editStatus, style: theme.bodyMedium)),
-                  PopupMenuItem(
-                      value: 'delete',
-                      child: Text(l.deleteStatus,
-                          style:
-                              theme.bodyMedium.copyWith(color: theme.error))),
-                  PopupMenuItem(
-                      value: 'report',
-                      enabled: !reported,
-                      child: Text(report,
-                          style: theme.bodyMedium.copyWith(
-                              color: reported
-                                  ? theme.secondaryText
-                                  : theme.primaryText))),
-                ],
-              )
-            else
-              IconButton(
-                  tooltip: reported
-                      ? l.getVariableText(
-                          frText: 'Signalé',
-                          crText: 'Siyale deja',
-                          enText: 'Reported')
-                      : report,
-                  onPressed:
-                      _busy || reported ? null : () => _report(post, report),
-                  icon: Icon(reported
-                      ? Icons.flag_rounded
-                      : Icons.outlined_flag_rounded)),
-          ],
-        ),
+                  ))),
+      SizedBox(height: s.sm),
+      if (MediaQuery.textScalerOf(context).scale(15) > 22) ...[
+        reactions.first,
+        SizedBox(height: s.sm),
+        reactions.last,
+      ] else
+        IntrinsicHeight(
+            child:
+                Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: reactions.first),
+          SizedBox(width: s.sm),
+          Expanded(child: reactions.last),
+        ])),
+      SizedBox(height: s.sm),
+      StoryCommentButton(
+        surfaceKey: const ValueKey('community-story-comments-open'),
+        actionKey: const ValueKey('community-story-comment-open'),
+        onTap: _busy ? null : () => _comments(post, autofocus: true),
       ),
-    );
-  }
-}
-
-class _CountAction extends StatelessWidget {
-  const _CountAction(
-      {required this.icon,
-      required this.count,
-      required this.label,
-      required this.onTap,
-      this.selected = false});
-  final IconData icon;
-  final int count;
-  final String label;
-  final VoidCallback? onTap;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = FlutterFlowTheme.of(context);
-    return Tooltip(
-        message: label,
-        child: TextButton.icon(
-          onPressed: onTap,
-          style: TextButton.styleFrom(
-            textStyle: theme.labelLarge,
-            minimumSize:
-                const Size(kMinInteractiveDimension, kMinInteractiveDimension),
-            foregroundColor: selected ? theme.primary : theme.primaryText,
-          ),
-          icon: Icon(icon, semanticLabel: label),
-          label: Text('$count'),
-        ));
+    ]);
   }
 }

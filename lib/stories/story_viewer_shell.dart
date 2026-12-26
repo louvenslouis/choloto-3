@@ -7,6 +7,29 @@ import 'package:flutter/services.dart';
 const cholotoStoryAspectRatio = 9.0 / 16.0;
 const cholotoStoryMobileBreakpoint = 600.0;
 
+extension StoryTime on FFLocalizations {
+  String storyAge(DateTime time) {
+    final elapsed = DateTime.now().difference(time);
+    if (elapsed.inDays > 0) {
+      return dateTimeFormat('relative', time, locale: languageCode);
+    }
+    final m = elapsed.inMinutes;
+    final h = elapsed.inHours;
+    if (m < 1) {
+      return getVariableText(
+          frText: 'À l’instant', crText: 'Kounye a', enText: 'Just now');
+    }
+    if (h < 1) {
+      return getVariableText(
+          frText: 'Il y a $m min',
+          crText: 'Sa gen $m min',
+          enText: '${m}m ago');
+    }
+    return getVariableText(
+        frText: 'Il y a $h h', crText: 'Sa gen $h è', enText: '${h}h ago');
+  }
+}
+
 /// Shared CHOLOTO chrome for portrait Stories.
 ///
 /// Content remains owned by each Story type, while navigation, progress,
@@ -29,6 +52,8 @@ class StoryViewerShell extends StatefulWidget {
     required this.nextLabel,
     required this.closeLabel,
     this.publishedAt,
+    this.publishedAge,
+    this.headerAction,
     this.headerDetailColor,
     this.background,
     this.bottomOverlay,
@@ -52,6 +77,8 @@ class StoryViewerShell extends StatefulWidget {
   final Widget? bottomOverlay;
   final Widget? foregroundChild;
   final DateTime? publishedAt;
+  final String? publishedAge;
+  final Widget? headerAction;
   final Color? headerDetailColor;
   final int storyCount;
   final int currentStoryIndex;
@@ -184,6 +211,8 @@ class _StoryViewerShellState extends State<StoryViewerShell> {
                   keyPrefix: widget.keyPrefix,
                   title: widget.title,
                   avatar: widget.avatar,
+                  action: widget.headerAction,
+                  publishedAge: widget.publishedAge,
                   publishedAt: widget.publishedAt,
                   detailColor: widget.headerDetailColor,
                 ),
@@ -234,6 +263,8 @@ class _StoryViewerHeader extends StatelessWidget {
     required this.keyPrefix,
     required this.title,
     required this.avatar,
+    required this.action,
+    required this.publishedAge,
     required this.publishedAt,
     required this.detailColor,
   });
@@ -241,6 +272,8 @@ class _StoryViewerHeader extends StatelessWidget {
   final String keyPrefix;
   final String title;
   final Widget avatar;
+  final Widget? action;
+  final String? publishedAge;
   final DateTime? publishedAt;
   final Color? detailColor;
 
@@ -257,14 +290,18 @@ class _StoryViewerHeader extends StatelessWidget {
           padding: EdgeInsetsDirectional.fromSTEB(
             spacing.md,
             spacing.md,
-            72.0,
+            action == null ? 72.0 : spacing.md + kMinInteractiveDimension,
             spacing.md,
           ),
           child: Row(
             key: ValueKey('$keyPrefix-story-header'),
             children: [
-              SizedBox.square(dimension: 44.0, child: avatar),
-              SizedBox(width: spacing.sm),
+              if (action == null ||
+                  MediaQuery.sizeOf(context).shortestSide >=
+                      180 + MediaQuery.textScalerOf(context).scale(134)) ...[
+                SizedBox.square(dimension: 44.0, child: avatar),
+                SizedBox(width: spacing.sm),
+              ],
               Expanded(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -281,11 +318,12 @@ class _StoryViewerHeader extends StatelessWidget {
                     ),
                     if (publishedAt != null)
                       Text(
-                        dateTimeFormat(
-                          'relative',
-                          publishedAt!,
-                          locale: localizations.languageCode,
-                        ),
+                        publishedAge ??
+                            dateTimeFormat(
+                              'relative',
+                              publishedAt!,
+                              locale: localizations.languageCode,
+                            ),
                         key: ValueKey('$keyPrefix-story-published-age'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -296,6 +334,7 @@ class _StoryViewerHeader extends StatelessWidget {
                   ],
                 ),
               ),
+              if (action != null) action!,
             ],
           ),
         ),

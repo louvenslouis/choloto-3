@@ -13,6 +13,7 @@ Future<void> showCommunityComments({
   required CommunityStoryService service,
   required CommunityPost post,
   required ValueChanged<CommunityPost> onPostUpdated,
+  bool autofocus = false,
 }) {
   final theme = FlutterFlowTheme.of(context);
   return showModalBottomSheet<void>(
@@ -25,14 +26,21 @@ Future<void> showCommunityComments({
       borderRadius: BorderRadius.vertical(
           top: Radius.circular(theme.designToken.radius.lg)),
     ),
-    builder: (_) =>
-        _Comments(service: service, post: post, onPostUpdated: onPostUpdated),
+    builder: (_) => _Comments(
+        service: service,
+        post: post,
+        onPostUpdated: onPostUpdated,
+        autofocus: autofocus),
   );
 }
 
 class _Comments extends StatefulWidget {
   const _Comments(
-      {required this.service, required this.post, required this.onPostUpdated});
+      {required this.service,
+      required this.post,
+      required this.onPostUpdated,
+      required this.autofocus});
+  final bool autofocus;
   final CommunityStoryService service;
   final CommunityPost post;
   final ValueChanged<CommunityPost> onPostUpdated;
@@ -249,6 +257,7 @@ class _CommentsState extends State<_Comments> with WidgetsBindingObserver {
                       Expanded(
                           child: TextField(
                         key: const ValueKey('community-comment-input'),
+                        autofocus: widget.autofocus,
                         controller: _input,
                         enabled: !_sending,
                         minLines: 1,

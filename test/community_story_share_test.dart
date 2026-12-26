@@ -69,7 +69,8 @@ void main() {
         onClose: () {},
       ),
     ));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text(post.text), findsOneWidget);
     await tester.tap(find.byTooltip('Share'));
     await tester.pump();

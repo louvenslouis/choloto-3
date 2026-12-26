@@ -9,6 +9,7 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/stories/bule/bule_widget.dart';
+import '/youtube/youtube_story_content.dart';
 import 'package:auto_size_text/auto_size_text.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -297,7 +298,7 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
               ),
             );
           }
-          return _YouTubeStoryCard(record: snapshot.data!);
+          return _YouTubeStoryCard(record: snapshot.data!, index: index);
         },
       );
     }
@@ -401,14 +402,13 @@ class _MixedBingoStoryState extends State<_MixedBingoStory>
 }
 
 class _YouTubeStoryCard extends StatelessWidget {
-  const _YouTubeStoryCard({required this.record});
+  const _YouTubeStoryCard({required this.record, required this.index});
 
   final YoutubeLinksRecord record;
+  final int index;
 
   @override
   Widget build(BuildContext context) {
-    final theme = FlutterFlowTheme.of(context);
-    final localizations = FFLocalizations.of(context);
     final videoId = _youtubeVideoId(record);
     final videoUrl = record.link.trim().isNotEmpty
         ? record.link.trim()
@@ -420,126 +420,16 @@ class _YouTubeStoryCard extends StatelessWidget {
       return const _UnavailableStory();
     }
 
-    final title = localizations.getVariableText(
-      frText: 'Regarder cette vidéo',
-      enText: 'Watch this video',
-      crText: 'Gade videyo sa a',
-    );
-    final description = localizations.getVariableText(
-      frText: 'Ouvrez cette vidéo sur YouTube pour la regarder.',
-      enText: 'Open this video on YouTube to watch it.',
-      crText: 'Louvri videyo sa a sou YouTube pou gade li.',
-    );
-    final buttonLabel = localizations.getVariableText(
-      frText: 'Regarder sur YouTube',
-      enText: 'Watch on YouTube',
-      crText: 'Gade sou YouTube',
-    );
-    final thumbnailLabel = localizations.getVariableText(
-      frText: 'Miniature de la vidéo YouTube',
-      enText: 'YouTube video thumbnail',
-      crText: 'Ti imaj videyo YouTube la',
-    );
-
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420.0),
-          child: Material(
-            color: theme.secondaryBackground,
-            elevation: 4.0,
-            borderRadius: BorderRadius.circular(18.0),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Semantics(
-                  image: true,
-                  label: thumbnailLabel,
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: videoId.isEmpty
-                        ? _YouTubeThumbnailFallback(theme: theme)
-                        : Image.network(
-                            'https://img.youtube.com/vi/$videoId/maxresdefault.jpg',
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
-                                _YouTubeThumbnailFallback(theme: theme),
-                          ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(20.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.titleLarge.override(
-                          fontFamily: 'Google sans flex',
-                          color: theme.primaryText,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.0,
-                        ),
-                      ),
-                      if (record.caption.trim().isNotEmpty) ...[
-                        const SizedBox(height: 8.0),
-                        Text(
-                          record.caption.trim(),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.bodyMedium.override(
-                            color: theme.primaryText,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.0,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 8.0),
-                      Text(
-                        description,
-                        style: theme.bodyMedium.override(
-                          color: theme.secondaryText,
-                          letterSpacing: 0.0,
-                        ),
-                      ),
-                      const SizedBox(height: 20.0),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: () => launchURL(videoUrl),
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          label: Text(buttonLabel),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+    return YoutubeStoryContent(
+      mixed: true,
+      index: index,
+      title: record.caption.trim(),
+      thumbnail: videoId.isEmpty
+          ? ''
+          : 'https://img.youtube.com/vi/$videoId/maxresdefault.jpg',
+      onWatch: () => launchURL(videoUrl),
     );
   }
-}
-
-class _YouTubeThumbnailFallback extends StatelessWidget {
-  const _YouTubeThumbnailFallback({required this.theme});
-
-  final FlutterFlowTheme theme;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        color: theme.alternate,
-        alignment: Alignment.center,
-        child: Icon(
-          Icons.play_circle_fill_rounded,
-          color: theme.primary,
-          size: 72.0,
-        ),
-      );
 }
 
 class _UnavailableStory extends StatelessWidget {

@@ -301,6 +301,26 @@ void main() {
               greaterThanOrEqualTo(
                   width < 600 ? spacing.md + spacing.xs : spacing.xl));
           final strings = FFLocalizations(Locale(language));
+          for (final (id, labelKey) in [
+            ('community-story', 'community_title'),
+            ('youtube-story', 'youtube_story_label'),
+          ]) {
+            final circle = tester.getRect(find.byKey(ValueKey('$id-circle')));
+            final label = find.byKey(ValueKey('$id-label'));
+            expect(tester.widget<Text>(label).data, strings.getText(labelKey));
+            expect(find.ancestor(of: label, matching: find.byType(ShaderMask)),
+                findsOneWidget);
+            // Measure after FittedBox scales the actual localized font. The
+            // lower corners are closest to the circular clip under the rim.
+            for (final corner in [
+              tester.getBottomLeft(label),
+              tester.getBottomRight(label),
+            ]) {
+              expect((corner - circle.center).distance,
+                  lessThanOrEqualTo(circle.width / 2 - spacing.xs),
+                  reason: '$id ($language) should fit inside the circle');
+            }
+          }
           expect(
               find.descendant(
                   of: hero,

@@ -16,12 +16,20 @@ class SupportAudioPlayer extends StatefulWidget {
       this.onPrimary = false,
       this.durationMs,
       this.highlightPlay = false,
+      this.held = false,
+      this.onProgress,
+      this.progressBuilder,
       this.playerFactory});
 
   final Future<SupportAudio> Function() load;
   final bool onPrimary;
   final int? durationMs;
   final bool highlightPlay;
+  final bool held;
+
+  /// Values below 1 describe the position. Only actual completion emits 1.
+  final ValueChanged<double>? onProgress;
+  final Widget Function(double progress)? progressBuilder;
   final AudioPlayer Function()? playerFactory;
 
   static final active = ValueNotifier<Object?>(null);
@@ -40,6 +48,7 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
   bool _loading = false;
   bool _playing = false;
   bool _error = false;
+  bool _resumeAfterHold = false;
   Duration _position = Duration.zero;
 
   @override
@@ -50,7 +59,23 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
   }
 
   void _activeChanged() {
-    if (SupportAudioPlayer.active.value != this) _pause();
+    if (SupportAudioPlayer.active.value != this) {
+      _resumeAfterHold = false;
+      _pause();
+    }
+  }
+
+  @override
+  void didUpdateWidget(SupportAudioPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.held == oldWidget.held) return;
+    if (widget.held) {
+      _resumeAfterHold = _playing;
+      _pause();
+    } else if (_resumeAfterHold && SupportAudioPlayer.active.value == this) {
+      _resumeAfterHold = false;
+      unawaited(_toggle());
+    }
   }
 
   @override
@@ -86,7 +111,7 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
   }
 
   Future<void> _toggle() async {
-    if (_loading) return;
+    if (_loading || widget.held) return;
     if (_playing) {
       _pause();
       return;
@@ -102,7 +127,10 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
       if (_player == null) {
         final player = _player = widget.playerFactory?.call() ?? AudioPlayer();
         _subscriptions.add(player.onPositionChanged.listen((position) {
-          if (mounted && !_completed) setState(() => _position = position);
+          if (!mounted || _completed) return;
+          setState(() => _position = position);
+          widget.onProgress?.call(
+              (position.inMilliseconds / _audio!.durationMs).clamp(0.0, .999));
         }));
         _subscriptions.add(player.onPlayerComplete.listen((_) {
           if (mounted) {
@@ -111,6 +139,10 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
               _completed = true;
               _position = Duration.zero;
             });
+            _resumeAfterHold = false;
+            if (SupportAudioPlayer.active.value == this) {
+              widget.onProgress?.call(1);
+            }
           }
         }));
         _subscriptions
@@ -138,8 +170,14 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
       }
       if (!mounted || SupportAudioPlayer.active.value != this) return;
       _completed = false;
+      if (widget.held) {
+        _resumeAfterHold = true;
+        return;
+      }
       await _player!.resume();
-      if (!mounted || SupportAudioPlayer.active.value != this) {
+      if (!mounted || SupportAudioPlayer.active.value != this || widget.held) {
+        _resumeAfterHold =
+            widget.held && SupportAudioPlayer.active.value == this;
         await _player?.pause();
         return;
       }
@@ -178,6 +216,9 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
     final color = widget.onPrimary ? theme.onPrimary : theme.primaryText;
     final duration =
         Duration(milliseconds: _audio?.durationMs ?? widget.durationMs ?? 0);
+    final progress = duration.inMilliseconds == 0
+        ? 0.0
+        : (_position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
     final label = supportText(
         context,
         _error
@@ -226,14 +267,12 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
                 Text(supportText(context, 'audioMessage'),
                     style: theme.bodyMedium.override(color: color)),
                 SizedBox(height: tokens.spacing.xs),
-                LinearProgressIndicator(
-                  value: duration.inMilliseconds == 0
-                      ? 0
-                      : (_position.inMilliseconds / duration.inMilliseconds)
-                          .clamp(0, 1),
-                  color: widget.highlightPlay ? theme.primary : color,
-                  backgroundColor: color.withValues(alpha: .16),
-                ),
+                widget.progressBuilder?.call(progress) ??
+                    LinearProgressIndicator(
+                      value: progress,
+                      color: widget.highlightPlay ? theme.primary : color,
+                      backgroundColor: color.withValues(alpha: .16),
+                    ),
                 if (duration > Duration.zero)
                   Text(
                       '${supportAudioTime(_position)} / ${supportAudioTime(duration)}',

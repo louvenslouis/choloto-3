@@ -1,17 +1,21 @@
-import '/components/home_story_bubble.dart';
-import '/backend/schema/structs/index.dart';
-import '/flutter_flow/flutter_flow_theme.dart';
-import '/flutter_flow/flutter_flow_util.dart';
-import '/flutter_flow/flutter_flow_widgets.dart';
-import '/stories/story_viewer_shell.dart';
 import 'dart:async';
-import '/stories/story_backdrop.dart';
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+
+import '/backend/schema/structs/index.dart';
+import '/components/home_story_bubble.dart';
+import '/flutter_flow/flutter_flow_theme.dart';
+import '/flutter_flow/flutter_flow_util.dart';
+import '/stories/story_artwork.dart';
+import '/stories/story_viewer_shell.dart';
+import 'youtube_story_content.dart';
 
 const youtubeStoryAspectRatio = cholotoStoryAspectRatio;
 const youtubeStoryMobileBreakpoint = cholotoStoryMobileBreakpoint;
 const youtubeStoryDuration = Duration(seconds: 15);
+const _youtubeStoryArtwork = 'assets/images/home/video_play_3d_v2.png';
 
 class YoutubeStoryButton extends StatelessWidget {
   const YoutubeStoryButton({
@@ -39,7 +43,7 @@ class YoutubeStoryButton extends StatelessWidget {
       child: HomeStoryCover(
         id: 'youtube-story',
         label: strings.getText('youtube_story_label'),
-        illustration: Image.asset('assets/images/home/video_play_3d_v2.png',
+        illustration: Image.asset(_youtubeStoryArtwork,
             fit: BoxFit.contain, excludeFromSemantics: true),
         thumbnailUrl: video.thumbnail,
       ),
@@ -71,7 +75,9 @@ class _YoutubeStoryViewerState extends State<YoutubeStoryViewer>
   var _currentIndex = 0;
   var _lifecyclePaused = false;
   var _accessibilityPaused = false;
-  var _thumbnailFailed = false;
+  final _pointers = <int>{};
+  bool _opening = false;
+  bool _routeVisible = true;
 
   @override
   void initState() {
@@ -80,8 +86,8 @@ class _YoutubeStoryViewerState extends State<YoutubeStoryViewer>
     _progressController = AnimationController(
       vsync: this,
       duration: widget.storyDuration,
+      animationBehavior: AnimationBehavior.preserve,
     )..addStatusListener(_onProgressStatusChanged);
-    _progressController.forward();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _preloadNextThumbnail();
     });
@@ -110,32 +116,32 @@ class _YoutubeStoryViewerState extends State<YoutubeStoryViewer>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final mediaQuery = MediaQuery.maybeOf(context);
-    final shouldPause = mediaQuery?.accessibleNavigation == true ||
-        mediaQuery?.disableAnimations == true;
-    if (_accessibilityPaused == shouldPause) return;
-    _accessibilityPaused = shouldPause;
-    if (shouldPause) {
-      _pauseProgress();
-    } else {
-      _resumeProgress();
-    }
+    _routeVisible = ModalRoute.isCurrentOf(context) ?? true;
+    _accessibilityPaused = MediaQuery.accessibleNavigationOf(context) ||
+        MediaQuery.disableAnimationsOf(context);
+    _syncProgress();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecyclePaused = state != AppLifecycleState.resumed;
-    if (_lifecyclePaused) {
-      _pauseProgress();
-    } else {
-      _resumeProgress();
-    }
+    _syncProgress();
   }
 
-  void _pauseProgress() => _progressController.stop();
+  void _release(PointerEvent event) {
+    _pointers.remove(event.pointer);
+    _syncProgress();
+  }
 
-  void _resumeProgress() {
-    if (mounted && !_lifecyclePaused && !_accessibilityPaused) {
+  void _syncProgress() {
+    if (_lifecyclePaused ||
+        _accessibilityPaused ||
+        !_routeVisible ||
+        _opening ||
+        _pointers.isNotEmpty) {
+      _progressController.stop();
+    } else if (!_progressController.isAnimating &&
+        !_progressController.isCompleted) {
       _progressController.forward();
     }
   }
@@ -147,21 +153,13 @@ class _YoutubeStoryViewerState extends State<YoutubeStoryViewer>
   }
 
   void _selectStory(int index) {
-    setState(() {
-      _currentIndex = index;
-      _thumbnailFailed = false;
-    });
-    _progressController.forward(from: 0.0);
+    setState(() => _currentIndex = index);
+    _progressController.reset();
+    _syncProgress();
     _preloadNextThumbnail();
   }
 
-  void _showPreviousStory() {
-    if (_currentIndex == 0) {
-      _progressController.forward(from: 0.0);
-      return;
-    }
-    _selectStory(_currentIndex - 1);
-  }
+  void _showPreviousStory() => _selectStory(math.max(0, _currentIndex - 1));
 
   void _showNextStory() {
     if (!mounted) {
@@ -184,11 +182,9 @@ class _YoutubeStoryViewerState extends State<YoutubeStoryViewer>
   }
 
   Future<void> _openVideo(YoutubeItemStruct video) async {
-    if (video.link.isEmpty) {
-      return;
-    }
-
-    _progressController.stop();
+    if (_opening || video.link.isEmpty) return;
+    setState(() => _opening = true);
+    _syncProgress();
     try {
       if (widget.onOpenVideo != null) {
         await widget.onOpenVideo!(video);
@@ -196,235 +192,71 @@ class _YoutubeStoryViewerState extends State<YoutubeStoryViewer>
         await launchURL(video.link);
       }
     } finally {
-      _resumeProgress();
-    }
-  }
-
-  Future<void> _retryThumbnail(String imageUrl) async {
-    if (imageUrl.isNotEmpty) {
-      await CachedNetworkImage.evictFromCache(imageUrl);
-    }
-    if (mounted) setState(() => _thumbnailFailed = false);
-  }
-
-  void _markThumbnailFailed() {
-    if (_thumbnailFailed) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_thumbnailFailed) {
-        setState(() => _thumbnailFailed = true);
+      if (mounted) {
+        setState(() => _opening = false);
+        _syncProgress();
       }
-    });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = FlutterFlowTheme.of(context);
-    final spacing = theme.designToken.spacing;
-    final localizations = FFLocalizations.of(context);
+    final tokens = FlutterFlowTheme.of(context).designToken;
+    final s = tokens.spacing;
+    final strings = FFLocalizations.of(context);
     final video = widget.videos[_currentIndex];
     final publishedAt = DateTime.tryParse(video.pubDate);
-
-    return StoryViewerShell(
-      frameKey: const ValueKey('youtube-story-viewer'),
-      keyPrefix: 'youtube',
-      title: localizations.getText('youtube_story_label'),
-      publishedAt: publishedAt,
-      storyCount: widget.videos.length,
-      currentStoryIndex: _currentIndex,
-      progressAnimation: _progressController,
-      onPreviousStory: _showPreviousStory,
-      onNextStory: _showNextStory,
-      onClose: _close,
-      onPause: _pauseProgress,
-      onResume: _resumeProgress,
-      previousLabel: localizations.getText('youtube_story_previous'),
-      nextLabel: localizations.getText('youtube_story_next'),
-      closeLabel: localizations.getText('youtube_story_close'),
-      avatar: Container(
-        padding: EdgeInsets.all(spacing.xs),
-        decoration: BoxDecoration(
-          color: theme.secondaryBackground,
-          shape: BoxShape.circle,
-        ),
-        child: ClipOval(
-          child: Image.asset(
-            'assets/images/youtube_-_Moyenne.png',
-            fit: BoxFit.contain,
-            excludeFromSemantics: true,
+    final viewport = MediaQuery.sizeOf(context);
+    final landscape = viewport.width > viewport.height && viewport.height < 480;
+    return Listener(
+      onPointerDown: (event) {
+        _pointers.add(event.pointer);
+        _progressController.stop();
+      },
+      onPointerUp: _release,
+      onPointerCancel: _release,
+      child: StoryViewerShell(
+        frameKey: const ValueKey('youtube-story-viewer'),
+        keyPrefix: 'youtube',
+        title: strings.getText('youtube_story_label'),
+        publishedAt: publishedAt,
+        publishedAge:
+            publishedAt == null ? null : strings.storyAge(publishedAt),
+        headerDetailColor: tokens.home.mutedText,
+        avatar: StoryAvatar(
+          child: Padding(
+            padding: EdgeInsets.all(s.xs),
+            child: Image.asset(_youtubeStoryArtwork,
+                fit: BoxFit.contain, excludeFromSemantics: true),
           ),
         ),
-      ),
-      background: _YoutubeStoryBackdrop(imageUrl: video.thumbnail),
-      child: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            spacing.md,
-            76.0,
-            spacing.md,
-            spacing.lg,
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              IgnorePointer(
-                child: Semantics(
-                  image: true,
-                  label: localizations.getText('youtube_story_thumbnail'),
-                  child: AspectRatio(
-                    aspectRatio: 16.0 / 9.0,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(
-                        theme.designToken.radius.md,
-                      ),
-                      child: CachedNetworkImage(
-                        key: ValueKey(
-                          'youtube-story-viewer-thumbnail-$_currentIndex',
-                        ),
-                        imageUrl: video.thumbnail,
-                        fit: BoxFit.cover,
-                        fadeInDuration: const Duration(milliseconds: 180),
-                        placeholder: (context, _) => _YoutubeThumbnailLoading(
-                          key: const ValueKey(
-                            'youtube-story-thumbnail-loading',
-                          ),
-                          theme: theme,
-                        ),
-                        errorWidget: (context, _, __) {
-                          _markThumbnailFailed();
-                          return const _YoutubeThumbnailError();
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              SizedBox(height: spacing.md),
-              Container(
-                padding: EdgeInsets.all(spacing.md),
-                decoration: BoxDecoration(
-                  color: theme.secondaryBackground.withValues(alpha: 0.94),
-                  borderRadius: BorderRadius.circular(
-                    theme.designToken.radius.md,
-                  ),
-                  border: Border.all(
-                    color: theme.primaryText.withValues(alpha: 0.08),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      video.title,
-                      key: const ValueKey('youtube-story-title'),
-                      maxLines: 4,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.start,
-                      style: theme.titleLarge.copyWith(
-                        fontWeight: FontWeight.bold,
-                        height: 1.25,
-                      ),
-                    ),
-                    SizedBox(height: spacing.md),
-                    if (_thumbnailFailed) ...[
-                      OutlinedButton.icon(
-                        key: const ValueKey('youtube-story-thumbnail-retry'),
-                        onPressed: () => _retryThumbnail(video.thumbnail),
-                        icon: const Icon(Icons.refresh_rounded, size: 18.0),
-                        label: Text(localizations.getText('story_retry')),
-                      ),
-                      SizedBox(height: spacing.sm),
-                    ],
-                    FFButtonWidget(
-                      key: const ValueKey('youtube-story-watch-button'),
-                      text: localizations.getText('ytwatch1'),
-                      icon: Icon(
-                        Icons.open_in_new_rounded,
-                        color: theme.onPrimary,
-                        size: 20.0,
-                      ),
-                      onPressed: video.link.isEmpty
-                          ? null
-                          : () async => _openVideo(video),
-                      options: FFButtonOptions(
-                        height: 48.0,
-                        color: theme.primary,
-                        textStyle: theme.labelLarge.copyWith(
-                          color: theme.onPrimary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        elevation: 0.0,
-                        borderRadius: BorderRadius.circular(
-                          theme.designToken.radius.sm,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _YoutubeStoryBackdrop extends StatelessWidget {
-  const _YoutubeStoryBackdrop({required this.imageUrl});
-
-  final String imageUrl;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = FlutterFlowTheme.of(context);
-    if (imageUrl.isEmpty) return ColoredBox(color: theme.primaryBackground);
-
-    return StoryBackdrop(
-      artwork: CachedNetworkImage(
-        imageUrl: imageUrl,
-        fit: BoxFit.cover,
-        fadeInDuration: const Duration(milliseconds: 180),
-        placeholder: (_, __) => ColoredBox(color: theme.secondaryBackground),
-        errorWidget: (_, __, ___) => ColoredBox(color: theme.primaryBackground),
-      ),
-    );
-  }
-}
-
-class _YoutubeThumbnailLoading extends StatelessWidget {
-  const _YoutubeThumbnailLoading({super.key, required this.theme});
-
-  final FlutterFlowTheme theme;
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-        color: theme.secondaryBackground,
-        child: Center(
-          child: SizedBox.square(
-            dimension: 30.0,
-            child: CircularProgressIndicator(
-              color: theme.primary,
-              strokeWidth: 3.0,
-            ),
-          ),
-        ),
-      );
-}
-
-class _YoutubeThumbnailError extends StatelessWidget {
-  const _YoutubeThumbnailError();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = FlutterFlowTheme.of(context);
-    return ColoredBox(
-      color: theme.secondaryBackground,
-      child: Center(
-        child: Icon(
-          Icons.image_not_supported_outlined,
-          color: theme.secondaryText,
-          size: 40.0,
+        aspectRatio: landscape
+            ? math.min(viewport.width, youtubeStoryMobileBreakpoint) /
+                math.max(1, viewport.height)
+            : math.max(
+                youtubeStoryAspectRatio, 320 / math.max(1, viewport.height)),
+        storyCount: widget.videos.length,
+        currentStoryIndex: _currentIndex,
+        progressAnimation: _accessibilityPaused
+            ? const AlwaysStoppedAnimation(1)
+            : _progressController,
+        onPreviousStory: _showPreviousStory,
+        onNextStory: _showNextStory,
+        onClose: _close,
+        navigationEnabled: !_opening,
+        previousLabel: strings.getText('youtube_story_previous'),
+        nextLabel: strings.getText('youtube_story_next'),
+        closeLabel: strings.getText('youtube_story_close'),
+        child: YoutubeStoryContent(
+          key: ValueKey(_currentIndex),
+          index: _currentIndex,
+          title: video.title,
+          thumbnail: video.thumbnail,
+          onWatch:
+              _opening || video.link.isEmpty ? null : () => _openVideo(video),
+          onPrevious: _opening ? null : _showPreviousStory,
+          onNext: _opening ? null : _showNextStory,
+          onClose: _close,
         ),
       ),
     );

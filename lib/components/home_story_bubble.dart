@@ -171,7 +171,6 @@ class HomeStoryCover extends StatelessWidget {
     this.label,
     required this.illustration,
     this.backgroundGradient,
-    this.captionHorizontalInset,
     this.thumbnailUrl = '',
   });
 
@@ -179,67 +178,121 @@ class HomeStoryCover extends StatelessWidget {
   final String? label;
   final Widget illustration;
   final Gradient? backgroundGradient;
-  final double? captionHorizontalInset;
   final String thumbnailUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = FlutterFlowTheme.of(context).designToken;
+    final spacing = tokens.spacing;
+    final artwork = Padding(
+      padding: label == null
+          ? EdgeInsets.all(spacing.xs)
+          : EdgeInsets.symmetric(horizontal: spacing.sm),
+      child: illustration,
+    );
+    return DecoratedBox(
+      decoration:
+          BoxDecoration(gradient: backgroundGradient ?? tokens.home.hero),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            bottom: label == null ? 0 : spacing.md,
+            child: thumbnailUrl.isEmpty
+                ? artwork
+                : CachedNetworkImage(
+                    key: ValueKey('$id-thumbnail'),
+                    imageUrl: thumbnailUrl,
+                    fit: label == null ? BoxFit.cover : BoxFit.fitHeight,
+                    fadeInDuration: const Duration(milliseconds: 180),
+                    placeholder: (context, _) => artwork,
+                    errorWidget: (context, _, __) => artwork,
+                  ),
+          ),
+          // Fade even a bright thumbnail into the sapphire behind the lettering.
+          if (label != null && thumbnailUrl.isNotEmpty)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    tokens.background.home.withValues(alpha: 0),
+                    tokens.background.home,
+                    tokens.home.bluePrism.first,
+                  ],
+                  stops: const [.52, .70, 1],
+                ),
+              ),
+            ),
+          if (label != null)
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: EdgeInsets.all(spacing.sm),
+                child: _GoldCaption(id: id, label: label!),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GoldCaption extends StatelessWidget {
+  const _GoldCaption({required this.id, required this.label});
+
+  final String id;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
     final tokens = theme.designToken;
-    final artwork = DecoratedBox(
-      decoration:
-          BoxDecoration(gradient: backgroundGradient ?? tokens.home.hero),
-      child: Padding(
-        padding: label == null
-            ? EdgeInsets.all(tokens.spacing.xs)
-            : EdgeInsets.fromLTRB(tokens.spacing.sm, tokens.spacing.xs,
-                tokens.spacing.sm, tokens.spacing.md),
-        child: illustration,
-      ),
+    final spacing = tokens.spacing;
+    final style = theme.titleSmall.copyWith(
+      fontSize: 11,
+      height: 1,
+      fontWeight: FontWeight.w800,
+      letterSpacing: -.2,
+      fontVariations: const [
+        FontVariation.width(62),
+        FontVariation.slant(-10),
+      ],
     );
-    return Stack(
-      fit: StackFit.expand,
+    return Column(
+      key: ValueKey('$id-caption'),
+      mainAxisSize: MainAxisSize.min,
       children: [
-        if (thumbnailUrl.isEmpty)
-          artwork
-        else
-          CachedNetworkImage(
-            key: ValueKey('$id-thumbnail'),
-            imageUrl: thumbnailUrl,
-            fit: BoxFit.cover,
-            fadeInDuration: const Duration(milliseconds: 180),
-            placeholder: (context, _) => artwork,
-            errorWidget: (context, _, __) => artwork,
-          ),
-        if (label != null)
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                  captionHorizontalInset ?? tokens.spacing.sm,
-                  0,
-                  captionHorizontalInset ?? tokens.spacing.sm,
-                  tokens.spacing.sm),
-              child: DecoratedBox(
-                key: ValueKey('$id-caption'),
-                decoration: BoxDecoration(
-                  color: theme.onPrimary.withValues(alpha: .85),
-                  borderRadius: BorderRadius.circular(tokens.radius.full),
-                ),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: tokens.spacing.xs),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(label!,
-                        key: ValueKey('$id-label'),
-                        style: theme.labelSmall.override(
-                            color: theme.onDecorative,
-                            fontWeight: FontWeight.w700)),
-                  ),
-                ),
+        // Keep the full line within the 46 × 12 area above the curved rim.
+        Container(
+          height: spacing.md - spacing.xs / 2,
+          padding: const EdgeInsets.all(1),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: ShaderMask(
+              blendMode: BlendMode.srcIn,
+              shaderCallback: tokens.bingo.goldFace.createShader,
+              child: Text(
+                label,
+                key: ValueKey('$id-label'),
+                maxLines: 1,
+                style: style,
               ),
             ),
           ),
+        ),
+        Container(
+          width: spacing.lg,
+          height: 1,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(colors: [
+              tokens.vip.goldLight.withValues(alpha: 0),
+              tokens.vip.goldLight,
+              tokens.vip.goldLight.withValues(alpha: 0),
+            ]),
+          ),
+        ),
       ],
     );
   }

@@ -1,15 +1,51 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:choloto/app_state.dart';
+import 'package:choloto/backend/schema/structs/stories_struct.dart';
 import 'package:choloto/backend/schema/structs/youtube_item_struct.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
+import 'package:choloto/stories/story_action.dart';
+import 'package:choloto/stories/story_artwork.dart';
+import 'package:choloto/stories/story_backdrop.dart';
+import 'package:choloto/stories/story_page/story_page_widget.dart';
 import 'package:choloto/stories/story_viewer_shell.dart';
 import 'package:choloto/youtube/youtube_feed_service.dart';
 import 'package:choloto/youtube/youtube_story.dart';
+import 'package:choloto/youtube/youtube_story_content.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+
+import 'support/memory_firestore.dart';
+
+// Test doubles for the mixed reader's existing Firestore stream.
+// ignore: subtype_of_sealed_class
+class _VideoReference extends MemoryReference {
+  _VideoReference() : super('youtubeLinks/one');
+
+  @override
+  Stream<DocumentSnapshot<Map<String, dynamic>>> snapshots({
+    bool includeMetadataChanges = false,
+    ListenSource source = ListenSource.defaultSource,
+  }) =>
+      Stream.value(_VideoSnapshot(this));
+}
+
+// ignore: subtype_of_sealed_class
+class _VideoSnapshot extends MemorySnapshot<Map<String, dynamic>> {
+  _VideoSnapshot(this.reference)
+      : super(reference.id, {
+          'link': 'https://youtu.be/one',
+          'caption': 'Tiraj New York',
+        });
+
+  @override
+  final _VideoReference reference;
+}
 
 YoutubeItemStruct _video({
   required String title,
@@ -63,6 +99,15 @@ Widget _app({
 }
 
 void main() {
+  final logo =
+      find.image(const AssetImage('assets/images/home/video_play_3d_v2.png'));
+
+  void expectNoBodyLogo() {
+    expect(
+        find.descendant(of: find.byType(YoutubeStoryContent), matching: logo),
+        findsNothing);
+  }
+
   test('YouTube stories contain only publications from the last 24 hours', () {
     final now = DateTime.utc(2026, 8, 23, 18);
     final mostRecent = _video(
@@ -312,6 +357,185 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the mixed reader reuses the video preview without autoplay',
+      (tester) async {
+    FFAppState.reset();
+    addTearDown(FFAppState.reset);
+    final state = FFAppState()
+      ..stories = [StoriesStruct(youtubeLinks: _VideoReference())];
+    await tester.pumpWidget(_app(
+      locale: const Locale('cr'),
+      themeMode: ThemeMode.dark,
+      child: ChangeNotifierProvider.value(
+        value: state,
+        child: const StoryPageWidget(id: 0),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 16));
+    expect(find.byType(StoryBackdrop), findsOneWidget);
+    expect(find.byType(StoryViewerShell), findsNothing);
+    expectNoBodyLogo();
+    expect(
+        find.descendant(
+            of: find.byType(YoutubeStoryContent),
+            matching: find.text('Tiraj New York')),
+        findsOneWidget);
+    expect(find.text('Gade sou YouTube').hitTestable(), findsOneWidget);
+    expect(
+        tester
+            .widget<CachedNetworkImage>(
+                find.byKey(const ValueKey('youtube-story-viewer-thumbnail-0')))
+            .imageUrl,
+        'https://img.youtube.com/vi/one/maxresdefault.jpg');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('touch and opening a video pause the story countdown',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final launched = Completer<void>();
+    var opens = 0;
+    var closes = 0;
+    await tester.pumpWidget(_app(
+      locale: const Locale('fr'),
+      themeMode: ThemeMode.dark,
+      child: YoutubeStoryViewer(
+        videos: [
+          YoutubeItemStruct(title: 'A', link: 'https://youtu.be/a'),
+          YoutubeItemStruct(title: 'B', link: 'https://youtu.be/b'),
+        ],
+        onOpenVideo: (_) {
+          opens++;
+          return launched.future;
+        },
+        onClose: () => closes++,
+      ),
+    ));
+    await tester.pump(const Duration(seconds: 1));
+    final shell =
+        tester.widget<StoryViewerShell>(find.byType(StoryViewerShell));
+    final clock = shell.progressAnimation;
+    expect(
+        find.descendant(
+            of: find.byType(StoryBackdrop),
+            matching: find.byType(ImageFiltered)),
+        findsOneWidget);
+    expect(find.descendant(of: find.byType(StoryAvatar), matching: logo),
+        findsOneWidget);
+    expectNoBodyLogo();
+    final preview = find.byKey(const ValueKey('youtube-story-title'));
+    final before = clock.value;
+    expect(before, greaterThan(0));
+    final touch = await tester.startGesture(tester.getCenter(preview));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(clock.value, before);
+    await tester.pump(const Duration(seconds: 16));
+    expect(clock.value, before);
+    await touch.up();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(clock.value, greaterThan(before));
+    final watch = find.byKey(const ValueKey('youtube-story-watch-button'));
+    await tester.tap(watch);
+    await tester.pump();
+    final paused = clock.value;
+    await tester.tap(watch);
+    await tester.pump(const Duration(seconds: 16));
+    expect(opens, 1);
+    expect(clock.value, paused);
+    launched.complete();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump();
+    expect(find.text('B'), findsOneWidget);
+    await tester.fling(
+        find.byType(YoutubeStoryContent), const Offset(0, 210), 900);
+    await tester.pump();
+    expect(closes, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final locale in const [Locale('fr'), Locale('en'), Locale('cr')]) {
+    testWidgets('manual video navigation and long titles in $locale',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final longTitle = List.filled(14, 'CHOLOTO 509').join(' ');
+      final strings = FFLocalizations(locale);
+      var closes = 0;
+      await tester.pumpWidget(_app(
+        locale: locale,
+        themeMode: ThemeMode.light,
+        child: Builder(
+            builder: (context) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: const TextScaler.linear(1.5),
+                    disableAnimations: locale.languageCode != 'cr',
+                    accessibleNavigation: locale.languageCode == 'cr',
+                  ),
+                  child: YoutubeStoryViewer(
+                    videos: [
+                      YoutubeItemStruct(),
+                      YoutubeItemStruct(title: longTitle)
+                    ],
+                    onClose: () => closes++,
+                  ),
+                )),
+      ));
+      await tester.pump(const Duration(seconds: 16));
+      expect(find.text(strings.getText('ytfallback')), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 16));
+      expect(closes, 0);
+      final title = find.text(longTitle);
+      expect(tester.widget<Text>(title).maxLines, isNull);
+      final watch = find.byKey(const ValueKey('youtube-story-watch-button'));
+      final button = tester.getRect(watch);
+      expect(tester.widget<StoryAction>(watch).onPressed, isNull);
+      expect(
+          find.text(strings.getText('ytwatch1')).hitTestable(), findsOneWidget);
+      final top = tester.getTopLeft(title).dy;
+      await tester.dragFrom(const Offset(160, 278), const Offset(0, -160));
+      await tester.pump();
+      expect(tester.getTopLeft(title).dy, lessThan(top));
+      expect(tester.getRect(watch), button);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a short landscape view keeps title, image and action visible',
+      (tester) async {
+    tester.view.physicalSize = const Size(740, 320);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(_app(
+      locale: const Locale('en'),
+      themeMode: ThemeMode.dark,
+      child: YoutubeStoryViewer(videos: [
+        _video(title: 'Florida', publishedAt: DateTime.now()),
+      ]),
+    ));
+    await tester.pump(const Duration(milliseconds: 500));
+    final preview = tester.getRect(
+        find.byKey(const ValueKey('youtube-story-viewer-thumbnail-0')));
+    final title = tester.getRect(find.text('Florida'));
+    final watch = tester.getRect(find.byType(StoryAction));
+    expect(preview.right, lessThan(title.left));
+    expect(preview.width / preview.height, closeTo(16 / 9, .001));
+    expect(title.bottom, lessThan(watch.top));
+    expect(watch.bottom, lessThanOrEqualTo(320));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('YouTube story viewer navigates recent videos on mobile',
       (tester) async {
     tester.view.physicalSize = const Size(320, 568);
@@ -360,6 +584,27 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
+    void expectPreview(int index) {
+      expectNoBodyLogo();
+      final backdrop = find.byType(StoryBackdrop);
+      final blur =
+          find.descendant(of: backdrop, matching: find.byType(ImageFiltered));
+      final backgroundImage =
+          find.descendant(of: blur, matching: find.byType(CachedNetworkImage));
+      final foregroundImage =
+          find.byKey(ValueKey('youtube-story-viewer-thumbnail-$index'));
+      expect(tester.getRect(backdrop),
+          tester.getRect(find.byKey(const ValueKey('youtube-story-viewer'))));
+      expect(tester.widget<CachedNetworkImage>(backgroundImage).imageUrl,
+          videos[index].thumbnail);
+      expect(tester.widget<CachedNetworkImage>(foregroundImage).imageUrl,
+          videos[index].thumbnail);
+      expect(find.ancestor(of: foregroundImage, matching: blur), findsNothing);
+      // The entire width between the two page margins belongs to the image.
+      expect(tester.getSize(foregroundImage), const Size(288, 162));
+    }
+
+    expectPreview(0);
     final firstThumbnailRect = tester.getRect(
       find.byKey(const ValueKey('youtube-story-viewer-thumbnail-0')),
     );
@@ -371,6 +616,7 @@ void main() {
 
     expect(find.text('Première vidéo'), findsNothing);
     expect(find.text(videos.last.title), findsOneWidget);
+    expectPreview(1);
     expect(
       find.byKey(const ValueKey('youtube-story-viewer-thumbnail-1')),
       findsOneWidget,
