@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '/components/choloto_loader.dart';
 import '/components/draw_result_chip.dart';
 import '/components/poster_share.dart';
 import '/services/poster_tracking.dart';
@@ -230,8 +231,9 @@ class _DrawSharePreviewState extends State<_DrawSharePreview> {
                   onPressed: _prepare,
                   child: Text(strings.getText('story_retry')))
             else if (_jpeg == null)
-              const SizedBox.square(
-                  dimension: 24, child: CircularProgressIndicator())
+              const SizedBox(
+                  height: kMinInteractiveDimension,
+                  child: Center(child: CholotoLoader(width: 78)))
             else
               PosterShareButton(
                   tooltip: strings.getText('draw_share_result'),

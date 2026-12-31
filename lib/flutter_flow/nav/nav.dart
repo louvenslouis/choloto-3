@@ -17,7 +17,6 @@ import '/backend/schema/enums/enums.dart';
 
 import '/auth/base_auth_user_provider.dart';
 
-import '/components/launch_logo.dart';
 import '/main.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/lat_lng.dart';
@@ -455,7 +454,9 @@ class FFRoute {
                   builder: (context, _) => builder(context, ffParams),
                 )
               : builder(context, ffParams);
-          final child = appStateNotifier.loading ? const LaunchLogo() : page;
+          // The artwork lives above the router so a redirect cannot replay it.
+          final child =
+              appStateNotifier.loading ? const SizedBox.shrink() : page;
 
           final transitionInfo = state.transitionInfo;
           return transitionInfo.hasTransition

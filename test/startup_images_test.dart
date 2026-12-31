@@ -27,6 +27,13 @@ class _ArtworkBundle extends CachingAssetBundle {
 }
 
 void main() {
+  test('the logo can start loading without waiting for the asset manifest', () {
+    final configuration = ImageConfiguration(bundle: _ArtworkBundle());
+    AssetBundleImageKey? resolved;
+    StartupImages.logo.obtainKey(configuration).then((key) => resolved = key);
+    expect(resolved?.name, StartupImages.logo.assetName);
+  });
+
   testWidgets('launch artwork is decoded and reusable on the first frame',
       (tester) async {
     final bundle = kIsWeb ? _ArtworkBundle() : rootBundle;

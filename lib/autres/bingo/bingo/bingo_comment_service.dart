@@ -1,6 +1,7 @@
 import '/app_state.dart';
 import '/auth/firebase_auth/auth_util.dart';
 import '/backend/backend.dart';
+import '/community/community_story_service.dart';
 import '/services/public_username.dart';
 import 'package:uuid/uuid.dart';
 
@@ -165,6 +166,26 @@ class BingoCommentUnavailableException implements Exception {
 
 class BingoCommentValidationException implements Exception {
   const BingoCommentValidationException();
+}
+
+// Only a rejected write warrants a second request. Other Firestore errors and
+// denials unrelated to moderation retain the existing retry flow.
+Future<CommunityStoryException?> bingoCommentSuspensionForError(
+  Object error, {
+  Future<void> Function()? checkWritingAccess,
+}) async {
+  if (error is! FirebaseException || error.code != 'permission-denied') {
+    return null;
+  }
+  try {
+    await (checkWritingAccess ??
+        CommunityStoryService.instance.checkWritingAccess)();
+  } on CommunityStoryException catch (denial) {
+    if (denial.suspendedUntil != null) return denial;
+  } catch (_) {
+    // The original submission error remains actionable if the check failed.
+  }
+  return null;
 }
 
 String normalizeBingoComment(String value) {

@@ -192,6 +192,7 @@ void main() {
     expect(prefs.market, HomeDrawMarket.ny);
     expect(prefs.size, ReadingSize.system);
     expect(prefs.reduceMotion, isFalse);
+    expect(await DevicePreferences.startupReduceMotion(), isFalse);
     expect(prefs.soundEffects, isTrue);
     const system = MediaQueryData(
         disableAnimations: true, textScaler: TextScaler.linear(1.8));
@@ -532,6 +533,7 @@ void main() {
     expect(restored.market, HomeDrawMarket.fl);
     expect(restored.size, ReadingSize.extraLarge);
     expect(restored.reduceMotion, isTrue);
+    expect(await DevicePreferences.startupReduceMotion(), isTrue);
     expect(restored.soundEffects, isFalse);
     await restored.setSoundEffects(true);
     FFAppState.reset();

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -7,12 +8,13 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
 import '/services/startup_images.dart';
 
-/// A single pass during the existing launch wait. The route can take over
-/// at any frame, even before the preloaded image has finished decoding.
+/// Run once from the first decoded frame, then hold the final logo if needed.
 class LaunchLogo extends StatefulWidget {
-  const LaunchLogo({super.key});
+  const LaunchLogo({super.key, this.reduceMotion = false, this.onFinished});
 
-  static const duration = Duration(milliseconds: 800);
+  static const duration = Duration(seconds: 1);
+  final bool reduceMotion;
+  final VoidCallback? onFinished;
 
   @override
   State<LaunchLogo> createState() => _LaunchLogoState();
@@ -24,31 +26,51 @@ class _LaunchLogoState extends State<LaunchLogo>
       AnimationController(vsync: this, duration: LaunchLogo.duration);
   ImageStream? _stream;
   ImageInfo? _logo;
+  Timer? _loadLimit;
   bool _failed = false;
   late final _listener = ImageStreamListener(
     (info, _) {
+      _loadLimit?.cancel();
       _logo?.dispose();
       setState(() => _logo = info);
+      if (!_progress.isCompleted && !_progress.isAnimating) {
+        _progress.forward().then((_) {
+          if (mounted) widget.onFinished?.call();
+        });
+      }
     },
-    onError: (_, __) => setState(() => _failed = true),
+    onError: (_, __) => _unavailable(),
   );
+
+  void _unavailable() {
+    _loadLimit?.cancel();
+    _stream?.removeListener(_listener);
+    setState(() => _failed = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onFinished?.call();
+    });
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (widget.reduceMotion || MediaQuery.disableAnimationsOf(context)) {
       _progress.value = 1;
     }
     if (_stream == null) {
-      _stream = StartupImages.logo
-          .resolve(createLocalImageConfiguration(context))
-        ..addListener(_listener);
-      if (!_progress.isCompleted) _progress.forward();
+      _stream =
+          StartupImages.logo.resolve(createLocalImageConfiguration(context));
+      _stream!.addListener(_listener);
+      // A stalled web asset must never strand an otherwise ready app.
+      if (_logo == null && !_failed) {
+        _loadLimit = Timer(LaunchLogo.duration, _unavailable);
+      }
     }
   }
 
   @override
   void dispose() {
+    _loadLimit?.cancel();
     _stream?.removeListener(_listener);
     _logo?.dispose();
     _progress.dispose();
@@ -67,7 +89,10 @@ class _LaunchLogoState extends State<LaunchLogo>
           key: const ValueKey('launch-logo'),
           child: _failed
               ? Text(
-                  FFLocalizations.of(context).getText('loh576na'),
+                  FFLocalizations(
+                          WidgetsBinding.instance.platformDispatcher.locale)
+                      .getText('loh576na'),
+                  textDirection: TextDirection.ltr,
                   style: theme.headlineMedium.copyWith(color: theme.primary),
                 )
               : CustomPaint(
@@ -87,6 +112,17 @@ class _LogoPainter extends CustomPainter {
   final Animation<double> progress;
   final ui.Image? image;
   final FlutterFlowTheme theme;
+  // The canvas is normalized to 400 units, so the halo is identical on
+  // every frame. Only the trails and the moving artwork need new geometry.
+  late final _blue = theme.designToken.home.bluePrism;
+  late final _halo = RadialGradient(
+    colors: [
+      _blue[2],
+      _blue[1].withValues(alpha: .52),
+      _blue[0].withValues(alpha: 0),
+    ],
+    stops: const [0, .46, 1],
+  ).createShader(const Rect.fromLTWH(-200, -200, 400, 400));
 
   // Inset the crops on the 1024px source where the next ball overlaps.
   static const _balls = [
@@ -99,9 +135,7 @@ class _LogoPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final t = progress.value;
-    final home = theme.designToken.home;
     final gold = theme.designToken.vip.goldLight;
-    final blue = home.bluePrism;
     final join =
         const Interval(.21, .59, curve: Curves.easeInOutCubic).transform(t);
     final reveal = const Interval(.39, .63, curve: Curves.easeOut).transform(t);
@@ -111,16 +145,7 @@ class _LogoPainter extends CustomPainter {
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(size.shortestSide / 400);
 
-    const halo = Rect.fromLTWH(-200, -200, 400, 400);
-    final paint = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          blue[2],
-          blue[1].withValues(alpha: .52),
-          blue[0].withValues(alpha: 0)
-        ],
-        stops: const [0, .46, 1],
-      ).createShader(halo);
+    final paint = Paint()..shader = _halo;
     canvas.drawCircle(Offset.zero, 200, paint);
     paint.shader = null;
 
@@ -155,7 +180,7 @@ class _LogoPainter extends CustomPainter {
         paint
           ..strokeWidth = .65
           ..shader = null
-          ..color = blue.last.withValues(alpha: light * .55);
+          ..color = _blue.last.withValues(alpha: light * .55);
         canvas.drawArc(orbit.inflate(7), phase - 2, 1.74, false, paint);
         paint
           ..style = PaintingStyle.fill
@@ -208,7 +233,8 @@ class _LogoPainter extends CustomPainter {
               radius: cropRadius * logo.width / 1024);
           final bounds = Rect.fromCircle(center: p, radius: radius);
           canvas.save();
-          canvas.clipPath(Path()..addOval(bounds));
+          canvas.clipRRect(
+              RRect.fromRectAndRadius(bounds, Radius.circular(radius)));
           canvas.drawImageRect(logo, crop, bounds, ink);
           canvas.restore();
         }

@@ -42,10 +42,11 @@ function mediaType(bytes, type) {
 }
 
 class MediaError extends Error {
-  constructor(status, code, suspendedUntil) {
+  constructor(status, code, suspendedUntil, automaticSuspension = false) {
     super(code);
     this.status = status;
     this.suspendedUntil = suspendedUntil;
+    this.automaticSuspension = automaticSuspension;
   }
 }
 function unavailable() {
@@ -63,9 +64,13 @@ function createCommunityMedia({firestore: db, bucket, auth, clock = Date.now}) {
     return bucket().file(`communityMedia/${id}/${mediaId}.${extension}`);
   }
 
-  async function publish(req) {
+  async function verifiedUser(req) {
     const bearer = /^Bearer (\S+)$/.exec(req.get("Authorization") || "");
-    const user = bearer && await auth.verifyIdToken(bearer[1]).catch(() => null);
+    return bearer && auth.verifyIdToken(bearer[1]).catch(() => null);
+  }
+
+  async function publish(req) {
+    const user = await verifiedUser(req);
     const provider = user?.firebase?.sign_in_provider;
     if (!user?.uid || !provider || provider === "anonymous") throw new MediaError(401, "unauthenticated");
     const requestId = req.get("X-Request-Id") || "";
@@ -96,16 +101,21 @@ function createCommunityMedia({firestore: db, bucket, auth, clock = Date.now}) {
     const id = hash(JSON.stringify(["post", uid, requestId]));
     const originalHash = hash(JSON.stringify([media, hash(bytes), text]));
     const ban = db.collection("communityBans").doc(uid);
+    const legacyBan = db.collection("communitySuspensions").doc(hash(JSON.stringify(["auth", uid])));
     const receipt = db.collection("communityArchives").doc(hash("community-stats:" + id));
     const job = jobs.doc();
 
     // Each attempt gets its own private object. Record it BEFORE uploading so
     // a crash, failed commit or losing concurrent retry always has a cleanup job.
     const alreadyPublished = async (tx) => {
-      const [suspension, root, content, archive] = await tx.getAll(ban, post(id), body(id), receipt);
+      const [suspension, root, content, archive, legacy] = await tx.getAll(ban, post(id), body(id), receipt, legacyBan);
       const until = suspension.get("until");
       if (suspension.exists && (!(until instanceof Timestamp) || until.toMillis() > clock())) {
-        throw new MediaError(403, "permission-denied", until instanceof Timestamp ? until.toMillis() : undefined);
+        throw new MediaError(403, "permission-denied", until instanceof Timestamp ? until.toMillis() : undefined,
+          suspension.get("appliedBy") === "automatic");
+      }
+      if (legacy.get("until") > clock()) {
+        throw new MediaError(403, "permission-denied", legacy.get("until"), legacy.get("appliedBy") === "automatic");
       }
       if (archive.exists) unavailable();
       if (!root.exists && !content.exists) return false;
@@ -153,9 +163,20 @@ function createCommunityMedia({firestore: db, bucket, auth, clock = Date.now}) {
     const id = req.query.id;
     if (typeof id !== "string" || !postPattern.test(id)) unavailable();
     const [root, content] = await db.getAll(post(id), body(id));
-    if (!content.exists || root.get("removed") !== false) unavailable();
+    const removed = root.get("removed");
+    const until = root.get("suspendedUntil");
+    if (!content.exists || !(root.get("createdAt") instanceof Timestamp) ||
+        (removed !== false && !(removed === null && until instanceof Timestamp))) unavailable();
     const expires = root.get("createdAt").toMillis() + lifetime;
     if (clock() >= expires) unavailable();
+    // Only a masked story needs credentials. The storage object stays private
+    // and neither a moderator nor the author can bypass expiry or deletion.
+    if (until instanceof Timestamp && until.toMillis() > clock()) {
+      const user = await verifiedUser(req);
+      const moderator = user?.admin === true ||
+        (user?.email_verified === true && user.email?.toLowerCase() === "sanonmaeva064@gmail.com");
+      if (!user?.uid || (!moderator && user.uid !== content.get("uid"))) unavailable();
+    }
     const {media, mediaId} = content.data();
     // Legacy readers always receive WAV. New readers can keep the stored
     // representation on the wire and let their HTTP client decompress it.
@@ -185,7 +206,8 @@ function createCommunityMedia({firestore: db, bucket, auth, clock = Date.now}) {
       return res.status(405).end();
     } catch (error) {
       if (error instanceof MediaError) {
-        return res.status(error.status).json({code: error.message, suspendedUntil: error.suspendedUntil});
+        return res.status(error.status).json({code: error.message, suspendedUntil: error.suspendedUntil,
+          ...(error.automaticSuspension && {automaticSuspension: true})});
       }
       if (error.code === 404) return res.status(404).json({code: "not-found"});
       console.error("Community media operation failed", error.code || error.name);

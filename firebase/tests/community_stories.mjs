@@ -315,5 +315,112 @@ assert.deepEqual(await mod({action: 'purgeExpired'}, modToken), {hasMore: false}
 assert.equal((await live.get()).exists, false);
 assert.equal((await statisticsRef(live).get()).get('publications'), 1);
 console.log('Community retention, recursive deletion and anonymous statistics checks passed.');
+
+// Only distinct, unresolved member reports on this story can suspend its author.
+const reporters = await Promise.all(Array.from({length: 7}, (_, i) => signUp(`reporter${i}@community.test`)));
+const companion = (await call({...publish, requestId: randomUUID(), text: 'Other status'}, other)).post;
+const unrelated = (await call({...publish, requestId: randomUUID()}, token)).post;
+const existingComment = (await call({...send, id: companion.id}, token)).comment;
+const before = (await call({...like, id: companion.id}, token)).post;
+const memberUid = (await admin.auth().getUserByEmail('member@community.test')).uid;
+const directBan = db.doc('communityBans/' + memberUid);
+await directBan.set({until: new Date(Date.now() + 86400000), appliedBy: 'automatic'});
+await call({...publish, requestId: randomUUID()}, token, 'PERMISSION_DENIED');
+await call({...send, id: companion.id, requestId: randomUUID()}, token, 'PERMISSION_DENIED');
+assert.deepEqual((await call({action: 'get', id: companion.id}, token)).post, before);
+await directBan.delete();
+const autoPost = (await call({...publish, requestId: randomUUID()}, other)).post;
+const flag = {action: 'report', id: autoPost.id};
+const suspensions = async () => (await mod({action: 'suspensions'}, modToken)).items;
+await call({...flag, guestKey});
+await call(flag, anonymousToken);
+await call(flag, other); // Author.
+await Promise.all([call(flag, token), call(flag, token)]);
+await call(flag, reporters[0]);
+assert.deepEqual(await suspensions(), []);
+await mod({action: 'resolve', id: flag.id, reportVersion: 5}, modToken);
+await call(flag, token); // A retry after resolution must not re-open the report.
+await call({...flag, guestKey: secondKey});
+await call(flag, reporters[1]);
+await call(flag, reporters[2]);
+assert.deepEqual(await suspensions(), []);
+await Promise.all([call(flag, reporters[3]), call(flag, reporters[3])]);
+const [automatic] = await suspensions();
+assert.ok(automatic);
+assert.equal(automatic.id, (await posts.doc(flag.id).get()).get('ownerKey'));
+assert.equal(automatic.until - automatic.startedAt, 86400000);
+const denied = await call({...newComment, id: flag.id}, other, 'PERMISSION_DENIED');
+assert.equal(denied.details.suspendedUntil, automatic.until);
+assert.deepEqual((await call({action: 'get', id: flag.id}, other)).post, autoPost);
+const affected = [flag.id, companion.id];
+for (const reader of [undefined, anonymousToken, token]) {
+  const feed = (await call({action: 'list'}, reader)).posts;
+  assert.ok(feed.some((item) => item.id === unrelated.id));
+  for (const id of affected) {
+    assert.ok(!feed.some((item) => item.id === id));
+    await call({action: 'get', id}, reader, 'NOT_FOUND');
+    await call({action: 'comments', id}, reader, 'NOT_FOUND');
+  }
+}
+await call({...like, id: companion.id, guestKey}, null, 'NOT_FOUND');
+await call({...send, id: companion.id, requestId: randomUUID()}, token, 'NOT_FOUND');
+await call({action: 'report', id: companion.id}, token, 'NOT_FOUND');
+const ownFeed = (await call({action: 'list'}, other)).posts;
+const queue = (await mod({action: 'posts'}, modToken)).items;
+for (const id of affected) {
+  assert.ok(ownFeed.some((item) => item.id === id && item.isMine));
+  assert.ok(queue.some((item) => item.id === id));
+}
+assert.equal((await mod({action: 'comments', id: companion.id}, modToken)).items[0].id, existingComment.id);
+await mod({action: 'lift', id: automatic.id, until: automatic.until}, modToken);
+assert.deepEqual((await call({action: 'get', id: companion.id}, token)).post, before);
+assert.deepEqual((await call({action: 'comments', id: companion.id})).comments, [existingComment]);
+const restored = (await call({action: 'list', guestKey})).posts;
+assert.ok(affected.every((id) => restored.some((item) => item.id === id)));
+await mod({action: 'resolve', id: flag.id, reportVersion: 9}, modToken);
+for (const reporter of reporters.slice(4)) await call(flag, reporter);
+assert.deepEqual(await suspensions(), []);
+
+// Manual suspensions hide the same author's posts without altering the ban.
+const manualPost = (await call({...publish, requestId: randomUUID()}, other)).post;
+await mod({action: 'suspend', id: manualPost.id, days: 3}, modToken);
+const [manual] = await suspensions();
+for (const reporter of reporters.slice(0, 3)) await call({action: 'report', id: manualPost.id}, reporter, 'NOT_FOUND');
+assert.deepEqual(await suspensions(), [manual]);
+await call({action: 'get', id: companion.id}, token, 'NOT_FOUND');
+await call({action: 'delete', id: companion.id}, other);
+
+// A whole page of hidden stories must not prevent access to later results.
+const fixtures = db.batch();
+const sameTime = Date.now();
+const visibleIds = [];
+for (let i = 0; i < 32; i++) {
+  const suffix = i.toString(16).padStart(63, '0');
+  const post = {...historic, createdAt: sameTime, expiresAt: sameTime + 86400000};
+  fixtures.set(posts.doc('9' + suffix), {...post, ownerKey: manual.id});
+  fixtures.set(posts.doc('8' + suffix), post);
+  visibleIds.unshift('8' + suffix);
+}
+await fixtures.commit();
+const firstPage = await call({action: 'list', guestKey});
+assert.deepEqual(firstPage.posts.map((item) => item.id), visibleIds.slice(0, 30));
+assert.equal(firstPage.nextCursor, `${sameTime}.${visibleIds[29]}`);
+const secondPage = await call({action: 'list', guestKey, cursor: firstPage.nextCursor});
+assert.deepEqual(secondPage.posts.slice(0, 2).map((item) => item.id), visibleIds.slice(30));
+const expiredId = '9' + '0'.repeat(63);
+await posts.doc(expiredId).update({createdAt: Date.now() - 86400000, expiresAt: Date.now()});
+await mod({action: 'lift', id: manual.id, until: manual.until}, modToken);
+await call({action: 'get', id: companion.id}, other, 'NOT_FOUND');
+await call({action: 'get', id: expiredId}, token, 'NOT_FOUND');
+assert.equal((await call({action: 'get', id: manualPost.id})).post.text, manualPost.text);
+await call({action: 'report', id: manualPost.id}, reporters[3]);
+assert.deepEqual(await suspensions(), []);
+
+const unknown = posts.doc('b'.repeat(64));
+await unknown.set({...historic, createdAt: Date.now(), expiresAt: Date.now() + 86400000});
+for (const reporter of reporters.slice(0, 3)) await call({action: 'report', id: unknown.id}, reporter);
+assert.equal((await unknown.get()).get('reportCount'), 3);
+assert.deepEqual(await suspensions(), []);
+console.log('Community automatic suspension and moderator override checks passed.');
 await admin.app().delete();
 console.log('Community callable integration checks passed.');

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:choloto/components/choloto_loader.dart';
 import 'package:choloto/components/illustrated_page_header.dart';
 import 'package:choloto/components/poster_share.dart';
 // ignore: depend_on_referenced_packages
@@ -329,6 +330,9 @@ void main() {
     await tester.tap(badge);
     await tester.pump();
     final dialog = find.byType(Dialog);
+    final preparing =
+        find.descendant(of: dialog, matching: find.byType(CholotoLoader));
+    expect(preparing, findsOneWidget);
     for (final value in ['Floride', '516', '23', '09', '32']) {
       expect(find.descendant(of: dialog, matching: find.text(value)),
           findsOneWidget);
@@ -344,6 +348,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
     expect(sheet.bytes, isNull);
+    expect(preparing, findsNothing);
     await tester.tap(send);
     await tester.pumpAndSettle();
     final bytes = sheet.bytes!;

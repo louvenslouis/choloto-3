@@ -12,6 +12,7 @@ import 'auth/firebase_auth/auth_util.dart';
 
 import 'backend/firebase/firebase_config.dart';
 import 'components/home_header_actions.dart';
+import 'components/launch_logo.dart';
 import '/services/interface_sounds.dart';
 import '/components/page_header_app_bar.dart';
 import 'components/home_page_scaffold.dart';
@@ -23,6 +24,7 @@ import 'services/app_audience.dart';
 import 'services/vip_clock.dart';
 import 'services/push_notification_service.dart';
 import 'services/poster_tracking.dart';
+import 'settings/device_preferences.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'index.dart';
 
@@ -34,6 +36,18 @@ void main() async {
   GoRouter.optionURLReflectsImperativeAPIs = true;
   usePathUrlStrategy();
 
+  // Start the artwork as soon as local motion preferences are known. The
+  // router and its subscriptions still mount only after the usual startup.
+  final application = _prepareApplication();
+  final reduceMotion = await DevicePreferences.startupReduceMotion();
+  runApp(AppLaunch(
+    application: application,
+    session: AppStateNotifier.instance,
+    reduceMotion: reduceMotion,
+  ));
+}
+
+Future<Widget> _prepareApplication() async {
   await initFirebase();
   // Refresh a restored member's token before starting Firestore listeners.
   // The auth stream below reuses the same sync for this UID.
@@ -46,10 +60,77 @@ void main() async {
   PosterTracking.instance.restoreVisitor(appState.prefs);
   await vipStartup;
 
-  runApp(ChangeNotifierProvider(
+  return ChangeNotifierProvider(
     create: (context) => appState,
     child: MyApp(),
-  ));
+  );
+}
+
+/// Keep the same artwork across the first route and any startup redirects.
+class AppLaunch extends StatefulWidget {
+  const AppLaunch({
+    super.key,
+    required this.application,
+    required this.session,
+    required this.reduceMotion,
+  });
+
+  final Future<Widget> application;
+  final AppStateNotifier session;
+  final bool reduceMotion;
+
+  @override
+  State<AppLaunch> createState() => _AppLaunchState();
+}
+
+class _AppLaunchState extends State<AppLaunch> {
+  Widget? _application;
+  bool _finished = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.application.then((application) {
+      if (mounted) setState(() => _application = application);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Switching motion back on later must not replay the launch screen.
+    if (widget.reduceMotion || MediaQuery.disableAnimationsOf(context)) {
+      _finished = true;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.session,
+      child: _application,
+      builder: (context, application) {
+        final ready = application != null && !widget.session.loading;
+        final show = !ready || !_finished;
+        return Stack(
+          fit: StackFit.expand,
+          alignment: Alignment.center,
+          children: [
+            // Let the router resolve the destination while keeping it inert.
+            ExcludeFocus(
+              excluding: show,
+              child: Offstage(offstage: show, child: application),
+            ),
+            if (show)
+              LaunchLogo(
+                reduceMotion: widget.reduceMotion,
+                onFinished: () => setState(() => _finished = true),
+              ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 class MyApp extends StatefulWidget {

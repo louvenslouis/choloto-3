@@ -969,7 +969,9 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
           isError: false,
         );
       }
-    } catch (_) {
+    } catch (error) {
+      final suspension = await bingoCommentSuspensionForError(error);
+      if (suspension != null) throw suspension;
       if (mounted && storyIndex == _publicationIndex) {
         _showCommentFeedback(
           FFLocalizations.of(context).getText('bingo_story_comment_error'),

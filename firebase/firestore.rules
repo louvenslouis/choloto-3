@@ -721,6 +721,15 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.user == request.auth.uid;
     }
 
+    // The original callable used a private account digest and milliseconds.
+    // Apply both formats only to Community posts and app comments.
+    function communityWritingAllowed() {
+      let ban = /databases/$(database)/documents/communityBans/$(request.auth.uid);
+      let key = hashing.sha256('["auth","' + request.auth.uid + '"]').toHexString().lower();
+      let legacy = /databases/$(database)/documents/communitySuspensions/$(key);
+      return (!exists(ban) || get(ban).data.until <= request.time) &&
+        (!exists(legacy) || get(legacy).data.until <= request.time.toMillis());
+    }
     match /bingo/{parent}/comments/{document} {
       allow read: if true;
       allow create: if signedIn() &&
@@ -729,8 +738,9 @@ service cloud.firestore {
           request.resource.data.keys().hasOnly([
             'user', 'text', 'createdAt', 'updatedAt'
           ]) &&
-          request.resource.data.user == request.auth.uid;
-      allow create: if isAdmin() && validBingoComment(request.resource.data);
+          request.resource.data.user == request.auth.uid && communityWritingAllowed();
+      allow create: if isAdmin() && validBingoComment(request.resource.data) &&
+          (request.resource.data.user != request.auth.uid || communityWritingAllowed());
       allow update: if signedIn() &&
           validBingoComment(request.resource.data) &&
           resource.data.user == request.auth.uid &&
@@ -738,7 +748,7 @@ service cloud.firestore {
           request.resource.data.createdAt == resource.data.createdAt &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'text', 'updatedAt'
-          ]);
+          ]) && communityWritingAllowed();
       allow update: if isAdmin() &&
           validBingoComment(request.resource.data) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -852,9 +862,7 @@ service cloud.firestore {
       return signedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
     function communityWriter() {
-      return communityMember() &&
-        (!exists(/databases/$(database)/documents/communityBans/$(request.auth.uid)) ||
-          get(/databases/$(database)/documents/communityBans/$(request.auth.uid)).data.until <= request.time);
+      return communityMember() && communityWritingAllowed();
     }
     function communityText(data, lengthPattern) {
       // The composer counts Unicode code points, including an emoji as one.
@@ -868,7 +876,10 @@ service cloud.firestore {
       }
       function active() {
         let p = get(root()).data;
-        return p.removed == false && p.createdAt + duration.value(24, 'h') > request.time;
+        return p.createdAt + duration.value(24, 'h') > request.time &&
+          (p.removed == false ||
+            (p.removed == null && p.suspendedUntil is timestamp &&
+              (p.suspendedUntil <= request.time || owner())));
       }
       function owner() {
         return communityMember() &&
@@ -940,8 +951,13 @@ service cloud.firestore {
         allow get: if communityAdmin() || (active() &&
           (memberKey(key) || key.matches('g[0-9a-f]{64}')));
         allow list, delete: if communityAdmin();
-        allow create: if active() && (memberKey(key) || guestWrite(key)) &&
-          request.resource.data == {'createdAt': request.time};
+        // Older clients and anonymous sessions can still report for review.
+        // Only a non-anonymous account can add the server-dated member marker.
+        allow create: if active() && (
+          (request.resource.data == {'createdAt': request.time} &&
+            (memberKey(key) || guestWrite(key))) ||
+          (communityMember() && memberKey(key) &&
+            request.resource.data == {'createdAt': request.time, 'memberAt': request.time}));
       }
       match /review/{id} {
         allow read, delete: if communityAdmin();

@@ -2,6 +2,7 @@
 // ignore_for_file: subtype_of_sealed_class
 
 import 'package:choloto/autres/bingo/bingo/bingo_comment_service.dart';
+import 'package:choloto/community/community_story_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -61,6 +62,43 @@ class _Bingo extends MemoryReference {
 }
 
 void main() {
+  test('only a permission denial checks for a Bingo writing suspension',
+      () async {
+    var checks = 0;
+    final suspension = CommunityStoryException('permission-denied',
+        suspendedUntil: DateTime(2027, 1, 2), automaticSuspension: true);
+    Future<void> check() async {
+      checks++;
+      throw suspension;
+    }
+
+    final denied =
+        FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied');
+    for (final error in [
+      StateError('offline'),
+      FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+    ]) {
+      expect(
+          await bingoCommentSuspensionForError(error,
+              checkWritingAccess: check),
+          isNull);
+    }
+    expect(checks, 0);
+    expect(
+        await bingoCommentSuspensionForError(denied, checkWritingAccess: check),
+        same(suspension));
+    expect(checks, 1);
+    expect(
+        await bingoCommentSuspensionForError(denied,
+            checkWritingAccess: () async {}),
+        isNull);
+    expect(
+        await bingoCommentSuspensionForError(denied,
+            checkWritingAccess: () async =>
+                throw const CommunityStoryException('unavailable')),
+        isNull);
+  });
+
   test('story keeps all three public comments in a single ordered read',
       () async {
     final bingo = _Bingo([

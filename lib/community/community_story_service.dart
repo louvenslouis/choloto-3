@@ -110,8 +110,10 @@ class CommunityCommentResult {
 }
 
 class CommunityStoryException implements Exception {
-  const CommunityStoryException(this.code, {this.suspendedUntil});
+  const CommunityStoryException(this.code,
+      {this.suspendedUntil, this.automaticSuspension = false});
   final DateTime? suspendedUntil;
+  final bool automaticSuspension;
   final String code;
   @override
   String toString() => 'CommunityStoryException($code)';
@@ -255,6 +257,10 @@ class CommunityStoryService {
     return _CommunityDb(_client, endpoint, token, _guest);
   }
 
+  Future<void> checkWritingAccess() async {
+    await (await _session()).writer();
+  }
+
   static String _text(String value, int max, {bool optional = false}) {
     final text = value.trim();
     if ((!optional && text.isEmpty) || text.runes.length > max) {
@@ -267,8 +273,7 @@ class CommunityStoryService {
     final db = await _session();
     do {
       final page = await db.page('communityFeed', cursor);
-      final posts = await Future.wait(
-          page.docs.where((row) => row.active).map(db.loadPost));
+      final posts = await Future.wait(page.docs.map(db.loadPost));
       final items =
           posts.whereType<CommunityPost>().where((p) => !p.isExpired).toList();
       cursor =
@@ -333,7 +338,8 @@ class CommunityStoryService {
     if (!previous.exists) {
       try {
         await db.commit([
-          db.write(path, {'removed': false}, create: true, time: 'createdAt'),
+          db.write(path, {'removed': false},
+              create: true, times: const ['createdAt']),
           db.write('$path/body/post',
               {'text': text, 'uid': uid, 'originalHash': _hash(text)},
               create: true),
@@ -343,7 +349,7 @@ class CommunityStoryService {
         if (!(await db.read(path)).exists) rethrow;
       }
     }
-    if (previous.exists && !previous.active) {
+    if (previous.exists && !previous.visibleTo(uid)) {
       throw const CommunityStoryException('not-found');
     }
     final owner = await db.read('$path/body/post');
@@ -407,6 +413,7 @@ class CommunityStoryService {
         final until = result['suspendedUntil'];
         throw CommunityStoryException(
             result['code'] as String? ?? 'unavailable',
+            automaticSuspension: result['automaticSuspension'] == true,
             suspendedUntil: until is int
                 ? DateTime.fromMillisecondsSinceEpoch(until)
                 : null);
@@ -431,8 +438,10 @@ class CommunityStoryService {
       'id': post.id,
       if (type == CommunityMedia.voice) 'voice': 'gzip',
     });
-    final response =
-        await _client.get(url).timeout(const Duration(seconds: 30));
+    final token = post.isMine ? await _memberToken() : null;
+    final response = await _client.get(url, headers: {
+      if (token != null) 'Authorization': 'Bearer $token',
+    }).timeout(const Duration(seconds: 30));
     if (response.statusCode == 404 || post.isExpired) {
       throw const CommunityStoryException('not-found');
     }
@@ -502,7 +511,7 @@ class CommunityStoryService {
       {String? cursor}) async {
     final db = await _session();
     final path = db.root(id);
-    if (!(await db.read(path)).active) {
+    if (!(await db.read(path)).visibleTo(db.uid)) {
       throw const CommunityStoryException('not-found');
     }
     final page = await db.page('$path/comments', cursor);
@@ -517,7 +526,7 @@ class CommunityStoryService {
     final db = await _session();
     final uid = await db.writer();
     final path = db.root(id);
-    if (!(await db.read(path)).active) {
+    if (!(await db.read(path)).visibleTo(db.uid)) {
       throw const CommunityStoryException('not-found');
     }
     final commentId = _digest(['comment', uid, id, requestId]);
@@ -527,7 +536,7 @@ class CommunityStoryService {
       try {
         await db.commit([
           db.write(ref, {'text': text, 'uid': uid},
-              create: true, time: 'createdAt'),
+              create: true, times: const ['createdAt']),
         ]);
       } on CommunityStoryException {
         // A concurrent retry may have created the same immutable documents.
@@ -551,13 +560,27 @@ class CommunityStoryService {
     final actor = await db.actor(id, 'reports');
     final ref = '$path/reports/${actor.key}';
     if ((await db.read(ref)).exists) return;
-    try {
-      await db.commit([
-        ...db.proof(path, actor),
-        db.write(ref, {}, create: true, time: 'createdAt')
-      ]);
-    } on CommunityStoryException {
-      if (!(await db.read(ref)).exists) rethrow;
+    // An anonymous Firebase session also has a UID. Only members ask the
+    // rules to attest their report, in the same write as the original date.
+    var member = !db._isGuest;
+    while (true) {
+      try {
+        await db.commit([
+          ...db.proof(path, actor),
+          db.write(ref, {},
+              create: true,
+              times: [
+                'createdAt',
+                if (member) 'memberAt',
+              ])
+        ]);
+        return;
+      } on CommunityStoryException catch (error) {
+        if ((await db.read(ref)).exists) return;
+        // The previous rules only accept createdAt. Retry that shape once.
+        if (!member || error.code != 'permission-denied') rethrow;
+        member = false;
+      }
     }
   }
 }

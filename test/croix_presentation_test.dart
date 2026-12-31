@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:choloto/backend/schema/croix_record.dart';
+import 'package:choloto/components/choloto_loader.dart';
 import 'package:choloto/components/cross_poster_heading.dart';
 import 'package:choloto/components/cross_widget.dart';
 import 'package:choloto/components/page_header_app_bar.dart';
@@ -950,6 +951,9 @@ void main() {
       if (previousCount == 0) {
         expect(artwork.requested, isTrue);
         expect(sheet.captures, isEmpty);
+        final loader = find.descendant(
+            of: shareButton, matching: find.byType(CholotoLoader));
+        expect(tester.widget<CholotoLoader>(loader).onPrimary, isTrue);
         artwork.ready.complete();
       }
       // Real rasterization completes outside the widget test's fake clock.

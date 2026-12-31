@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:choloto/components/choloto_loader.dart';
 import 'package:choloto/support/support_audio.dart';
 import 'package:choloto/support/support_audio_player.dart';
 import 'package:choloto/support/support_chat_view.dart';
@@ -398,6 +399,7 @@ void main() {
 
     await show(download);
     expect(loads, 1);
+    expect(find.byType(CholotoLoader), findsOneWidget);
     await show(download, muted: true);
     download.complete(SupportAudio.fromPcm(Uint8List(16000)));
     await tester.pump();
@@ -405,6 +407,7 @@ void main() {
     expect(player.plays, 0);
     await show(download);
     await tester.pumpAndSettle();
+    expect(find.byType(CholotoLoader), findsNothing);
     expect(player.plays, 1);
     expect(loads, 1);
     await show(next);

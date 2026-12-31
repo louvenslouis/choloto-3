@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '/components/choloto_loader.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -148,8 +149,7 @@ Future<void> showPaymentProof(BuildContext context, Future<Uint8List> proof) =>
                         if (!snapshot.hasData) {
                           return const SizedBox(
                               height: 80,
-                              child:
-                                  Center(child: CircularProgressIndicator()));
+                              child: Center(child: CholotoLoader()));
                         }
                         return PaymentProofImage(bytes: snapshot.data!);
                       })),

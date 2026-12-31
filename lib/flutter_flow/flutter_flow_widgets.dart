@@ -59,6 +59,7 @@ class FFButtonWidget extends StatefulWidget {
     this.iconData,
     required this.options,
     this.showLoadingIndicator = true,
+    this.loadingIndicator,
     this.focusNode,
   });
 
@@ -68,6 +69,7 @@ class FFButtonWidget extends StatefulWidget {
   final Function()? onPressed;
   final FFButtonOptions options;
   final bool showLoadingIndicator;
+  final Widget? loadingIndicator;
   final FocusNode? focusNode;
 
   @override
@@ -104,15 +106,16 @@ class _FFButtonWidgetState extends State<FFButtonWidget> {
                 ? _getTextWidth(text, widget.options.textStyle, maxLines)
                 : null,
             child: Center(
-              child: SizedBox(
-                width: 23,
-                height: 23,
-                child: CircularProgressIndicator(
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    widget.options.textStyle?.color ?? Colors.white,
+              child: widget.loadingIndicator ??
+                  SizedBox(
+                    width: 23,
+                    height: 23,
+                    child: CircularProgressIndicator(
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        widget.options.textStyle?.color ?? Colors.white,
+                      ),
+                    ),
                   ),
-                ),
-              ),
             ),
           )
         : AutoSizeText(

@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
 import '/vip/vip_audio.dart';
+import 'choloto_loader.dart';
 import 'voice_wave.dart';
 
 /// Keep one audio session while the same controls move above the viewport.
@@ -158,10 +159,8 @@ class _Controls extends StatelessWidget {
                       decoration: BoxDecoration(
                           shape: BoxShape.circle, gradient: vip.medallion),
                       child: audio.loading
-                          ? Padding(
-                              padding: EdgeInsets.all(sp.sm),
-                              child: CircularProgressIndicator(
-                                  color: theme.onPrimary, strokeWidth: 2))
+                          ? const Center(
+                              child: CholotoLoader(width: 32, onPrimary: true))
                           : Icon(
                               audio.error
                                   ? Icons.refresh_rounded

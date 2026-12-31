@@ -55,16 +55,36 @@ extension CommunityStoryMessages on FFLocalizations {
     );
   }
 
-  String suspended(BuildContext context, DateTime until) {
+  String suspended(BuildContext context, DateTime until,
+      {required bool automatic}) {
     final material = MaterialLocalizations.of(context);
     final local = until.toLocal();
     final time = material.formatTimeOfDay(TimeOfDay.fromDateTime(local),
         alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
-    final date = '${material.formatMediumDate(local)} $time';
+    final date = languageCode == 'cr'
+        ? '${local.day}/${local.month}/${local.year}'
+        : material.formatShortDate(local);
+    final reason = automatic
+        ? getVariableText(
+            frText:
+                'Suspension de 24 h après 3 signalements sur le même statut.',
+            enText: '24-hour suspension after 3 reports on the same post.',
+            crText:
+                'Ou sou sispansyon pou 24 èdtan paske 3 moun rapòte menm estati a.')
+        : getVariableText(
+            frText: 'La modération a suspendu votre participation.',
+            enText: 'A moderator has suspended your participation.',
+            crText: 'Ekip moderasyon an sispann patisipasyon w.');
     return getVariableText(
-      frText: 'Écriture suspendue jusqu’au $date.',
-      enText: 'Posting and commenting suspended until $date.',
-      crText: 'Ou pa ka pibliye ni fè kòmantè jiska $date.',
+      frText: '$reason Jusqu’au $date à $time, vos statuts sont masqués. '
+          'Vous ne pouvez pas publier ou modifier de statut dans Communauté ni commenter dans l’app. '
+          'Les autres fonctions restent accessibles.',
+      enText: '$reason Until $date at $time, your posts are hidden. '
+          'You can’t post or edit in Community or comment anywhere in the app. '
+          'All other features remain available.',
+      crText: '$reason Jiska $date a $time, estati w yo kache. '
+          'Ou pa ka pibliye ni modifye estati nan Kominote a, ni fè kòmantè nan aplikasyon an. '
+          'Ou ka toujou sèvi ak tout lòt fonksyon yo.',
     );
   }
 

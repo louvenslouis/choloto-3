@@ -3,6 +3,7 @@ const {orderedPage, pageCursor, pageSize, idPattern} = require("./community_pagi
 const {HttpsError} = require("firebase-functions/v1/https");
 
 const {lifetime, removedStory, statisticsRef} = require("./community_retention");
+const {reportThreshold, suspensionMs} = require("./community_auto_suspension");
 const requestIdPattern = /^[a-zA-Z0-9_-]{16,80}$/;
 
 function invalid() {
@@ -28,6 +29,11 @@ function checkActive(data, now) {
   }
 }
 
+function otherAuthor(key, memberKey) {
+  // Stories from before author attribution have no suspension to look up.
+  return key !== memberKey && typeof key === "string" && idPattern.test(key) ? key : null;
+}
+
 function publicPost(id, data, liked, memberKey) {
   const {text, createdAt, expiresAt, likeCount, commentCount} = data;
   return {id, text, createdAt, expiresAt, likeCount, commentCount, liked, ...(memberKey && data.ownerKey === memberKey ? {isMine: true} : {})};
@@ -51,6 +57,19 @@ const fields = new Map([
 
 function createCommunityStories({firestore, clock = Date.now}) {
   const posts = firestore.collection("communityStories");
+  const suspensions = firestore.collection("communitySuspensions");
+
+  // Both getAll implementations return a snapshot even for a missing document.
+  // Cache those misses too, but only within the current request or transaction.
+  async function readSuspensions(reader, keys, cache = new Map()) {
+    const missing = new Set(keys.filter((key) => key && !cache.has(key)));
+    if (missing.size) {
+      const refs = Array.from(missing, (key) => suspensions.doc(key));
+      const bans = await reader.getAll(...refs, {fieldMask: ["until"]});
+      for (const ban of bans) cache.set(ban.id, ban);
+    }
+    return cache;
+  }
 
   return async (data, context) => {
     const action = data?.action;
@@ -67,11 +86,10 @@ function createCommunityStories({firestore, clock = Date.now}) {
     const guestKey = data.guestKey;
     if (guestKey !== undefined && (typeof guestKey !== "string" || !/^[a-zA-Z0-9_-]{43}$/.test(guestKey) ||
         Buffer.from(guestKey, "base64url").toString("base64url") !== guestKey)) invalid();
-    if (["publish", "comment", "edit", "delete"].includes(action)) {
-      const provider = context.auth?.token?.firebase?.sign_in_provider;
-      if (!uid || !provider || provider === "anonymous") {
-        throw new HttpsError("unauthenticated", "Sign in to publish or comment.");
-      }
+    const provider = context.auth?.token?.firebase?.sign_in_provider;
+    const isMember = Boolean(uid && provider && provider !== "anonymous");
+    if (!isMember && ["publish", "comment", "edit", "delete"].includes(action)) {
+      throw new HttpsError("unauthenticated", "Sign in to publish or comment.");
     }
     const memberKey = uid ? privateKey("auth", uid) : guestKey ? privateKey("guest", guestKey) : null;
     if (!memberKey && !["list", "get", "comments"].includes(action)) {
@@ -81,7 +99,22 @@ function createCommunityStories({firestore, clock = Date.now}) {
 
     if (action === "list") {
       const query = posts.where("createdAt", ">", clock() - lifetime);
-      const {docs} = await orderedPage(query, data.cursor).get();
+      let next = orderedPage(query, data.cursor);
+      const bans = new Map();
+      const docs = [];
+      // Fill the page and its lookahead with visible posts only. A hidden
+      // author's ID must never appear in the cursor or in a like lookup.
+      while (docs.length <= pageSize) {
+        const page = await next.get();
+        await readSuspensions(firestore, page.docs.map((doc) => otherAuthor(doc.get("ownerKey"), memberKey)), bans);
+        const now = clock();
+        for (const doc of page.docs) {
+          if (doc.get("expiresAt") > now && !doc.get("removedAt") &&
+              !(bans.get(doc.get("ownerKey"))?.get("until") > now)) docs.push(doc);
+        }
+        if (page.size <= pageSize) break;
+        next = next.startAfter(page.docs[page.size - 1]);
+      }
       const visible = docs.slice(0, pageSize);
       const likes = memberKey && visible.length ?
         await firestore.getAll(...visible.map((doc) => likeRef(doc.ref))) : [];
@@ -97,15 +130,32 @@ function createCommunityStories({firestore, clock = Date.now}) {
     if (action === "like" && typeof data.liked !== "boolean") invalid();
 
     return firestore.runTransaction(async (tx) => {
-      const snapshot = await tx.get(ref);
+      const writing = ["publish", "comment", "edit"].includes(action);
+      const [snapshot, directBan] = writing ?
+        await tx.getAll(ref, firestore.collection("communityBans").doc(uid)) : [await tx.get(ref)];
+      const directUntil = directBan?.get("until")?.toMillis?.();
+      if (directUntil > clock()) {
+        throw new HttpsError("permission-denied", "Community posting and app comments suspended.", {
+          suspendedUntil: directUntil,
+          automaticSuspension: directBan.get("appliedBy") === "automatic",
+        });
+      }
       let post = snapshot.data();
 
-      if (["publish", "comment", "edit"].includes(action)) {
-        const suspension = await tx.get(firestore.collection("communitySuspensions").doc(memberKey));
-        const until = suspension.get("until");
-        if (until > clock()) {
-          throw new HttpsError("permission-denied", "Community writing suspended.", {suspendedUntil: until});
+      const author = otherAuthor(post?.ownerKey, memberKey);
+      const bans = await readSuspensions(tx, [author, writing ? memberKey : null]);
+      const until = bans.get(memberKey)?.get("until");
+      if (until > clock()) {
+        throw new HttpsError("permission-denied", "Community posting and app comments suspended.", {suspendedUntil: until});
+      }
+      const authorBan = bans.get(author);
+      if (authorBan?.get("until") > clock()) {
+        // A retry of the report that triggered the suspension still succeeds.
+        if (action === "report" && (await tx.get(ref.collection("reports").doc(memberKey))).exists) {
+          checkActive(post, clock());
+          return {reported: true};
         }
+        throw new HttpsError("not-found", "Community story unavailable.");
       }
       if (action === "delete" || action === "edit") {
         if (!post) throw new HttpsError("not-found", "Community story unavailable.");
@@ -149,12 +199,26 @@ function createCommunityStories({firestore, clock = Date.now}) {
         const report = await tx.get(reportRef);
         const createdAt = clock();
         checkActive(post, createdAt);
-        if (!report.exists) {
-          tx.create(reportRef, {createdAt});
-          // Private count lets moderators locate reported stories in Firestore.
-          tx.update(ref, {reportCount: (post.reportCount || 0) + 1,
-            reportVersion: (post.reportVersion ?? post.reportCount ?? 0) + 1});
+        if (report.exists) return {reported: true};
+        const changes = {
+          reportCount: (post.reportCount || 0) + 1,
+          reportVersion: (post.reportVersion ?? post.reportCount ?? 0) + 1,
+        };
+        if (!post.autoSuspensionHandled) {
+          // resolve resets reportCount. Start a fresh count even when the
+          // first new report is a guest's. Historical reports stay manual.
+          const pending = post.reportCount ? (post.memberReportCount ?? 0) : 0;
+          changes.memberReportCount = pending + (isMember && author ? 1 : 0);
+          if (author && changes.memberReportCount === reportThreshold) {
+            // The same transaction already checked this author's suspension.
+            changes.autoSuspensionHandled = true;
+            if (!authorBan.exists || authorBan.get("until") <= createdAt) {
+              tx.set(authorBan.ref, {startedAt: createdAt, until: createdAt + suspensionMs, appliedBy: "automatic"});
+            }
+          }
         }
+        tx.create(reportRef, {createdAt});
+        tx.update(ref, changes);
         return {reported: true};
       }
 

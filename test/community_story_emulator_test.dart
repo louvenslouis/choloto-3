@@ -12,6 +12,7 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
+  const checkSuspension = bool.fromEnvironment('COMMUNITY_SUSPENSION_EMULATOR');
   test(
     'members write while guests can read, like and report',
     () async {
@@ -39,14 +40,16 @@ void main() {
           );
       SharedPreferencesAsyncPlatform.instance =
           InMemorySharedPreferencesAsync.empty();
-      Future<Map<String, dynamic>> signUp() async {
+      Future<Map<String, dynamic>> signUp({bool anonymous = false}) async {
         final auth = await http.post(
           Uri.parse(
               'http://127.0.0.1:$authPort/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo'),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
-            'email': '${CommunityStoryService.newRequestId()}@community.test',
-            'password': 'demo-password',
+            if (!anonymous) ...{
+              'email': '${CommunityStoryService.newRequestId()}@community.test',
+              'password': 'demo-password',
+            },
             'returnSecureToken': true,
           }),
         );
@@ -140,7 +143,8 @@ void main() {
           member.hideAuthor(foreign), throwsA(isA<CommunityStoryException>()));
       // With Functions running, onAuthUserCreated can win the race between
       // the first read and the write. Exercise absence with Auth + Firestore.
-      if (!const bool.fromEnvironment('COMMUNITY_MEDIA_EMULATOR')) {
+      if (!const bool.fromEnvironment('COMMUNITY_MEDIA_EMULATOR') &&
+          !checkSuspension) {
         expect(initial.statusCode, 404);
         await expectLater(reader.hideAuthor(foreign),
             throwsA(isA<CommunityStoryException>()));
@@ -271,9 +275,85 @@ void main() {
       await visitor.restoreAuthors(guestEntries);
       expect(await guest().hiddenAuthors(), isEmpty);
       expect((await visitor.get(first.id))!.text, 'Bonjour');
+
+      if (checkSuspension) {
+        await reader.restoreAuthors(await reader.hiddenAuthors());
+        final anonymous = account(await signUp(anonymous: true));
+        final thirdReporter = account(await signUp());
+        Future<http.Response> readBan() => http.get(
+              Uri.parse("$endpoint/communityBans/${author['localId']}"),
+              headers: {'Authorization': "Bearer ${author['idToken']}"},
+            );
+
+        // Only two distinct members other than the author have reported.
+        await visitor.report(first.id);
+        await anonymous.report(first.id);
+        await member.report(first.id);
+        await reader.report(first.id);
+        await secondDevice.report(first.id);
+        await otherAuthor.report(first.id);
+        await Future<void>.delayed(const Duration(seconds: 1));
+        expect((await readBan()).statusCode, 404);
+        final beforeThird = await member.publish('Toujours actif',
+            requestId: CommunityStoryService.newRequestId());
+        final independent = await otherAuthor.publish('Autre auteur',
+            requestId: CommunityStoryService.newRequestId());
+
+        await thirdReporter.report(first.id);
+        final wait = Stopwatch()..start();
+        var ban = await readBan();
+        while (ban.statusCode == 404 &&
+            wait.elapsed < const Duration(seconds: 15)) {
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+          ban = await readBan();
+        }
+        expect(ban.statusCode, 200, reason: 'Missing automatic suspension');
+        final dates = jsonDecode(ban.body)['fields'];
+        final started = DateTime.parse(dates['startedAt']['timestampValue']);
+        final until = DateTime.parse(dates['until']['timestampValue']);
+        expect(started.isBefore(beforeThird.createdAt), isFalse);
+        expect(until.difference(started), const Duration(hours: 24));
+
+        final suspended = throwsA(isA<CommunityStoryException>()
+            .having((error) => error.code, 'code', 'permission-denied')
+            .having((error) => error.automaticSuspension, 'automatic', isTrue)
+            .having((error) => error.suspendedUntil, 'suspendedUntil', until));
+        await expectLater(member.checkWritingAccess(), suspended);
+        await expectLater(
+            member.publish('Bloqué',
+                requestId: CommunityStoryService.newRequestId()),
+            suspended);
+        await expectLater(member.edit(first, 'Modification'), suspended);
+        await expectLater(
+            member.comment(independent.id, 'Réponse',
+                requestId: CommunityStoryService.newRequestId()),
+            suspended);
+        // The trigger updates all of the author's feed entries asynchronously.
+        wait.reset();
+        while (await visitor.get(first.id) != null &&
+            wait.elapsed < const Duration(seconds: 15)) {
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+        }
+        for (final user in [visitor, anonymous, reader]) {
+          final feed = (await user.list()).items.map((entry) => entry.id);
+          expect(feed, contains(independent.id));
+          for (final hidden in [first, second, beforeThird]) {
+            expect(feed, isNot(contains(hidden.id)));
+            expect(await user.get(hidden.id), isNull);
+          }
+        }
+        expect((await member.setLiked(independent.id, true)).liked, isTrue);
+        await member.report(independent.id);
+        expect((await member.get(first.id))!.text, first.text);
+        expect((await member.setLiked(first.id, true)).liked, isTrue);
+        await member.deletePost(beforeThird.id);
+        expect(await visitor.get(beforeThird.id), isNull);
+        await otherAuthor.deletePost(independent.id);
+      }
       await member.deletePost(first.id);
       await member.deletePost(second.id);
     },
-    skip: !const bool.fromEnvironment('COMMUNITY_EMULATOR'),
+    skip: !const bool.fromEnvironment('COMMUNITY_EMULATOR') && !checkSuspension,
+    timeout: checkSuspension ? const Timeout(Duration(minutes: 2)) : null,
   );
 }

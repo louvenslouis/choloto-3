@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'package:choloto/components/choloto_loader.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:choloto/payments/payment_request.dart';
 import 'package:choloto/payments/payment_requests_widget.dart';
@@ -74,6 +75,24 @@ void main() {
       }
     }
   });
+  testWidgets('proof download stops animating when the file is unavailable',
+      (tester) async {
+    final pending = Completer<Uint8List>();
+    await tester.pumpWidget(app(const SizedBox(), dark: true));
+    await tester.pumpAndSettle();
+    final dialog =
+        showPaymentProof(tester.element(find.byType(Scaffold)), pending.future);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byType(CholotoLoader), findsOneWidget);
+    pending.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CholotoLoader), findsNothing);
+    await tester.tap(find.byType(TextButton));
+    await tester.pumpAndSettle();
+    await dialog;
+  });
+
   test('proof conversion produces bounded JPEG and rejects invalid content',
       () {
     final encoded = preparePaymentProof(receiptImage());

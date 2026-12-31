@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:choloto/auth/base_auth_user_provider.dart';
 import 'package:choloto/components/launch_logo.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:choloto/flutter_flow/nav/nav.dart';
+import 'package:choloto/main.dart' show AppLaunch;
+import 'package:choloto/services/startup_images.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -40,8 +44,27 @@ class _TestAuthUser extends BaseAuthUser {
 }
 
 void main() {
-  testWidgets('the launch artwork yields to the initial route mid-animation',
+  late ImageInfo logo;
+  setUpAll(() async => logo = ImageInfo(image: await createTestImage()));
+  tearDownAll(() => logo.dispose());
+
+  Future<void> provideLogo(WidgetTester tester,
+      {Completer<ImageInfo>? pending}) async {
+    final key = await StartupImages.logo.obtainKey(ImageConfiguration.empty);
+    final cache = PaintingBinding.instance.imageCache;
+    cache.evict(key);
+    final frame = pending ?? Completer<ImageInfo>();
+    cache.putIfAbsent(key, () => OneFrameImageStreamCompleter(frame.future));
+    if (pending == null) {
+      frame.complete(logo.clone());
+      await tester.pump();
+    }
+  }
+
+  testWidgets('the first route loads behind a single uninterrupted second',
       (tester) async {
+    await provideLogo(tester);
+    final application = Completer<Widget>();
     final notifier = AppStateNotifier.createForTesting();
     final router = GoRouter(
       refreshListenable: notifier,
@@ -54,7 +77,15 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    await tester.pumpWidget(MaterialApp.router(
+    await tester.pumpWidget(AppLaunch(
+      application: application.future,
+      session: notifier,
+      reduceMotion: false,
+    ));
+    expect(find.byKey(const ValueKey('launch-logo')), findsOneWidget);
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pump(const Duration(milliseconds: 100));
+    application.complete(MaterialApp.router(
       routerConfig: router,
       supportedLocales: const [Locale('en')],
       localizationsDelegates: const [FFLocalizationsDelegate()],
@@ -65,6 +96,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 80));
     notifier.update(_TestAuthUser(loggedIn: true, uid: 'existing-user'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 819));
+    expect(find.byKey(const ValueKey('destination'), skipOffstage: false),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('destination')), findsNothing);
+    expect(find.byKey(const ValueKey('launch-logo')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 2));
     await tester.pump();
     expect(find.byKey(const ValueKey('destination')), findsOneWidget);
     expect(find.byKey(const ValueKey('launch-logo')), findsNothing);
@@ -73,6 +110,7 @@ void main() {
 
   testWidgets('one short pass, or a still logo with reduced motion',
       (tester) async {
+    await provideLogo(tester);
     Widget launch({required bool reduced}) => MediaQuery(
           data: MediaQueryData(
             size: const Size(320, 568),
@@ -88,7 +126,9 @@ void main() {
     expect(tester.getSize(find.byKey(const ValueKey('launch-logo'))),
         const Size.square(320));
     // The controller releases its ticker on the first frame past the end.
-    await tester.pump(const Duration(milliseconds: 817));
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pump(const Duration(milliseconds: 2));
     expect(tester.hasRunningAnimations, isFalse);
     await tester.pumpWidget(launch(reduced: false));
     expect(tester.hasRunningAnimations, isFalse);
@@ -97,6 +137,97 @@ void main() {
     await tester.pumpWidget(launch(reduced: true));
     expect(tester.hasRunningAnimations, isFalse);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a late decode still gets a full second and never loops',
+      (tester) async {
+    final pending = Completer<ImageInfo>();
+    await provideLogo(tester, pending: pending);
+    final session = AppStateNotifier.createForTesting();
+    await tester.pumpWidget(AppLaunch(
+      application: Future.value(const SizedBox(key: ValueKey('destination'))),
+      session: session,
+      reduceMotion: false,
+    ));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.hasRunningAnimations, isFalse);
+    pending.complete(logo.clone());
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pump(const Duration(milliseconds: 2));
+    await tester.pump();
+    expect(tester.hasRunningAnimations, isFalse);
+    expect(find.byKey(const ValueKey('launch-logo')), findsOneWidget);
+    session.update(_TestAuthUser(loggedIn: false));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('destination')), findsOneWidget);
+    expect(find.byKey(const ValueKey('launch-logo')), findsNothing);
+  });
+
+  for (final reduced in [false, true]) {
+    testWidgets('a stalled logo cannot block a ready app, reduced=$reduced',
+        (tester) async {
+      final pending = Completer<ImageInfo>();
+      await provideLogo(tester, pending: pending);
+      final session = AppStateNotifier.createForTesting();
+      await tester.pumpWidget(AppLaunch(
+        application: Future.value(const SizedBox(key: ValueKey('destination'))),
+        session: session,
+        reduceMotion: reduced,
+      ));
+      session.update(_TestAuthUser(loggedIn: true, uid: 'existing-user'));
+      await tester.pump();
+      if (!reduced) await tester.pump(LaunchLogo.duration);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('destination')), findsOneWidget);
+      pending.complete(logo.clone());
+      await tester.pump();
+      expect(find.byType(LaunchLogo), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a missing logo yields to the app without waiting for a timer',
+      (tester) async {
+    final pending = Completer<ImageInfo>();
+    await provideLogo(tester, pending: pending);
+    final session = AppStateNotifier.createForTesting();
+    await tester.pumpWidget(AppLaunch(
+      application: Future.value(const SizedBox(key: ValueKey('destination'))),
+      session: session,
+      reduceMotion: false,
+    ));
+    pending.completeError(StateError('unavailable'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('CHOLOTO'), findsOneWidget);
+    session.update(_TestAuthUser(loggedIn: false));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('destination')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('turning motion back on does not replay the opening',
+      (tester) async {
+    await provideLogo(tester);
+    final session = AppStateNotifier.createForTesting();
+    final app = AppLaunch(
+      application: Future.value(const SizedBox(key: ValueKey('destination'))),
+      session: session,
+      reduceMotion: false,
+    );
+    Widget withMotion(bool enabled) => MediaQuery(
+        data: MediaQueryData(disableAnimations: !enabled), child: app);
+    await tester.pumpWidget(withMotion(false));
+    expect(tester.hasRunningAnimations, isFalse);
+    session.update(_TestAuthUser(loggedIn: true, uid: 'restored'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('destination')), findsOneWidget);
+    await tester.pumpWidget(withMotion(true));
+    expect(find.byType(LaunchLogo), findsNothing);
+    expect(tester.hasRunningAnimations, isFalse);
   });
 
   test('reveals home as soon as a restored authenticated session arrives', () {

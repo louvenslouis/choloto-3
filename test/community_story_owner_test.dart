@@ -22,6 +22,7 @@ class _Stories extends Fake implements CommunityStoryService {
   final createdAt = DateTime.now();
   String? text = 'Bon dimanche !';
   DateTime? suspendedUntil;
+  bool automaticSuspension = false;
   CommunityHiddenAuthor? hidden;
 
   @override
@@ -55,7 +56,8 @@ class _Stories extends Fake implements CommunityStoryService {
   Future<CommunityPost> edit(CommunityPost original, String edited) async {
     if (suspendedUntil != null) {
       throw CommunityStoryException('permission-denied',
-          suspendedUntil: suspendedUntil);
+          suspendedUntil: suspendedUntil,
+          automaticSuspension: automaticSuspension);
     }
     expect(original.text, text);
     text = edited;
@@ -180,13 +182,26 @@ void main() {
         expect(tester.widget<TextField>(input).controller!.text, stories.text);
         await tester.enterText(input, 'Bon dimanche à tous !');
         await tester.pump();
-        if (language == 'fr') {
-          stories.suspendedUntil =
-              stories.createdAt.add(const Duration(days: 3));
+        for (final automatic in [true, false]) {
+          stories.automaticSuspension = automatic;
+          stories.suspendedUntil = DateTime(2027, 1, 3, 11, 25);
           await tester.tap(find.byKey(const ValueKey('community-publish')));
           await tester.pumpAndSettle();
-          expect(find.textContaining('Écriture suspendue jusqu’au'),
-              findsOneWidget);
+          final reason = switch (language) {
+            'fr' => automatic ? '3 signalements' : 'La modération',
+            'cr' => automatic ? '3 moun' : 'Ekip moderasyon',
+            _ => automatic ? '3 reports' : 'A moderator',
+          };
+          final label = tester.widget<Text>(find.textContaining(reason)).data!;
+          expect(label, contains('11:25'));
+          expect(
+              label,
+              contains(switch (language) {
+                'fr' => 'commenter dans l’app',
+                'cr' => 'kòmantè nan aplikasyon an',
+                _ => 'comment anywhere in the app',
+              }));
+          expect(tester.takeException(), isNull);
           expect(stories.text, 'Bon dimanche !');
           stories.suspendedUntil = null;
         }

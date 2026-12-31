@@ -23,6 +23,13 @@ class _User extends Fake implements BaseAuthUser {
 
 class _Comments extends Fake implements CommunityStoryService {
   @override
+  Future<CommunityCommentResult> comment(String id, String value,
+          {required String requestId}) async =>
+      throw CommunityStoryException('permission-denied',
+          suspendedUntil: DateTime(2027, 1, 3, 11, 25),
+          automaticSuspension: true);
+
+  @override
   Future<CommunityPage<CommunityComment>> comments(String id,
           {String? cursor}) async =>
       CommunityPage(items: [
@@ -116,6 +123,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(input.hitTestable(), findsOneWidget);
         expect(signIn, findsNothing);
+        await tester.enterText(input, 'Mon commentaire');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('community-comment-send')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('11:25'), findsOneWidget);
+        expect(find.text('Mon commentaire'), findsOneWidget);
+        expect(tester.takeException(), isNull);
         session.update(guest);
         await tester.pumpAndSettle();
         expect(input, findsNothing);

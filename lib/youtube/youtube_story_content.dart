@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '/components/choloto_loader.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
 import '/stories/story_action.dart';
@@ -156,11 +157,9 @@ class _YoutubeStoryContentState extends State<YoutubeStoryContent> {
           imageUrl: widget.thumbnail,
           fit: BoxFit.cover,
           fadeInDuration: _fade,
-          placeholder: (context, _) => Center(
-            child: CircularProgressIndicator(
-                key: const ValueKey('youtube-story-thumbnail-loading'),
-                color: theme.primary,
-                strokeWidth: 3),
+          placeholder: (context, _) => const Center(
+            child:
+                CholotoLoader(key: ValueKey('youtube-story-thumbnail-loading')),
           ),
           errorWidget: (context, _, __) => Center(
             child: TextButton.icon(

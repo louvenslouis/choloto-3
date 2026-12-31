@@ -6,7 +6,9 @@ import 'package:flutter/painting.dart';
 /// Public artwork shared by the launch screen, sign-in and home.
 abstract final class StartupImages {
   static const _home = 'assets/images/home';
-  static const logo = AssetImage('$_home/choloto_logo_6fe56e8ae3.webp');
+  // This file has no density variants. Start reading it immediately, even
+  // before AssetManifest is available. Keep the URL in web/index.html in sync.
+  static const logo = ExactAssetImage('$_home/choloto_logo_6fe56e8ae3.webp');
   static const drum = '$_home/lottery_drum.webp';
   static const medal = '$_home/vip_amethyst_medal.webp';
   static const ticket = '$_home/draw_ticket.webp';

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '/app_state.dart';
+import '/components/choloto_loader.dart';
 import '/components/voice_wave.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
@@ -169,7 +170,12 @@ class _CommunityStoryMediaState extends State<CommunityStoryMedia> {
     }
     if (_failed) return Center(child: _retry());
     if (_image == null) {
-      return Center(child: CircularProgressIndicator(color: theme.primary));
+      return Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: widget.maxImageHeight),
+          child: const CholotoLoader(),
+        ),
+      );
     }
     return Center(
       heightFactor: 1,

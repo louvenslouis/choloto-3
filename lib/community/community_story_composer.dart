@@ -79,7 +79,7 @@ class _CommunityStoryComposer extends StatefulWidget {
 class _CommunityStoryComposerState extends State<_CommunityStoryComposer>
     with WidgetsBindingObserver {
   late final _text = TextEditingController(text: widget.original?.text);
-  DateTime? _suspendedUntil;
+  CommunityStoryException? _suspension;
   (String, Uint8List?)? _lastAttempt;
   String _requestId = CommunityStoryService.newRequestId();
   String? _errorCode;
@@ -293,10 +293,15 @@ class _CommunityStoryComposerState extends State<_CommunityStoryComposer>
       }
     } catch (error) {
       if (mounted) {
+        if (error is CommunityStoryException && error.suspendedUntil != null) {
+          FocusScope.of(context).unfocus();
+        }
         setState(() {
           _sending = false;
-          _suspendedUntil =
-              error is CommunityStoryException ? error.suspendedUntil : null;
+          _suspension =
+              error is CommunityStoryException && error.suspendedUntil != null
+                  ? error
+                  : null;
           _errorCode =
               error is CommunityStoryException ? error.code : 'unknown';
         });
@@ -305,8 +310,9 @@ class _CommunityStoryComposerState extends State<_CommunityStoryComposer>
   }
 
   String _errorMessage(FFLocalizations l) {
-    if (_suspendedUntil != null && _errorCode == 'permission-denied') {
-      return l.suspended(context, _suspendedUntil!);
+    if (_suspension != null && _errorCode == 'permission-denied') {
+      return l.suspended(context, _suspension!.suspendedUntil!,
+          automatic: _suspension!.automaticSuspension);
     }
     return switch (_errorCode) {
       'audioPermission' ||

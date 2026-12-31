@@ -1,4 +1,6 @@
 import '/auth/firebase_auth/auth_util.dart';
+import '/community/community_story_messages.dart';
+import '/community/community_story_service.dart';
 import '/components/public_username_builder.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
@@ -135,6 +137,7 @@ class _BingoPublicCommentsSheetState extends State<_BingoPublicCommentsSheet> {
   var _loadFailed = false;
   var _commentPending = false;
   var _commentFailed = false;
+  CommunityStoryException? _suspension;
   var _commentSent = false;
   String? _optimisticComment;
   QueryDocumentSnapshot<Map<String, dynamic>>? _nextPageMarker;
@@ -159,6 +162,7 @@ class _BingoPublicCommentsSheetState extends State<_BingoPublicCommentsSheet> {
     if (mounted) {
       setState(() {
         _commentFailed = false;
+        _suspension = null;
         _commentSent = false;
         if (!_commentPending) _optimisticComment = null;
       });
@@ -259,6 +263,7 @@ class _BingoPublicCommentsSheetState extends State<_BingoPublicCommentsSheet> {
     setState(() {
       _commentPending = true;
       _commentFailed = false;
+      _suspension = null;
       _commentSent = false;
       _optimisticComment = draft;
     });
@@ -267,8 +272,11 @@ class _BingoPublicCommentsSheetState extends State<_BingoPublicCommentsSheet> {
           duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
     }
     var succeeded = false;
+    CommunityStoryException? suspension;
     try {
       succeeded = await submitter(draft);
+    } on CommunityStoryException catch (error) {
+      if (error.suspendedUntil != null) suspension = error;
     } catch (_) {
       // Preserve the draft and restore the composer after an interrupted send.
     }
@@ -276,7 +284,9 @@ class _BingoPublicCommentsSheetState extends State<_BingoPublicCommentsSheet> {
     if (!succeeded) {
       setState(() {
         _commentPending = false;
-        _commentFailed = true;
+        _commentFailed = suspension == null;
+        _suspension = suspension;
+        if (suspension != null) _optimisticComment = null;
       });
       return;
     }
@@ -591,8 +601,9 @@ class _BingoPublicCommentsSheetState extends State<_BingoPublicCommentsSheet> {
     final theme = FlutterFlowTheme.of(context);
     final tokens = theme.designToken;
     final localizations = FFLocalizations.of(context);
-    if (_loading) return const _CommentsSkeleton();
-    if (_loadFailed) {
+    final suspension = _suspension;
+    if (_loading && suspension == null) return const _CommentsSkeleton();
+    if (_loadFailed && suspension == null) {
       return _CommentsMessage(
         icon: Icons.cloud_off_rounded,
         message: localizations.getText('bingo_comments_load_error'),
@@ -600,7 +611,8 @@ class _BingoPublicCommentsSheetState extends State<_BingoPublicCommentsSheet> {
         onAction: _reload,
       );
     }
-    if (_comments.isEmpty && _optimisticComment == null) {
+    final hasNotice = _optimisticComment != null || suspension != null;
+    if (_comments.isEmpty && !hasNotice) {
       return _CommentsMessage(
         icon: Icons.forum_outlined,
         title: localizations.getText('bingo_comments_empty_title'),
@@ -608,7 +620,7 @@ class _BingoPublicCommentsSheetState extends State<_BingoPublicCommentsSheet> {
       );
     }
 
-    final optimisticOffset = _optimisticComment == null ? 0 : 1;
+    final optimisticOffset = hasNotice ? 1 : 0;
     final loadMoreOffset = _hasMore ? 1 : 0;
     return RefreshIndicator(
       onRefresh: () => _reload(showLoading: false),
@@ -630,6 +642,18 @@ class _BingoPublicCommentsSheetState extends State<_BingoPublicCommentsSheet> {
         ),
         itemBuilder: (context, index) {
           if (optimisticOffset == 1 && index == 0) {
+            // Keep long suspension details scrollable above the draft, even
+            // with the keyboard open or large system text.
+            if (suspension != null) {
+              return _CommentInlineMessage(
+                key: const ValueKey('bingo-comment-sheet-error'),
+                color: theme.error,
+                icon: Icons.error_outline_rounded,
+                message: localizations.suspended(
+                    context, suspension.suspendedUntil!,
+                    automatic: suspension.automaticSuspension),
+              );
+            }
             return _OptimisticCommentCard(
               text: _optimisticComment!,
               failed: _commentFailed,

@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:choloto/components/choloto_loader.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:choloto/support/subscription_support_card.dart';
 import 'package:choloto/support/support_chat_view.dart';
 import 'package:choloto/support/support_conversation.dart';
+import 'package:choloto/support/support_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,13 +62,15 @@ void main() {
 
   for (final locale in const [Locale('fr'), Locale('en'), Locale('cr')]) {
     for (final width in const [320.0, 1280.0]) {
-      testWidgets('chat fits ${locale.languageCode} at ${width.toInt()} pixels',
+      testWidgets(
+          'receipt download stays in place in ${locale.languageCode} at ${width.toInt()} pixels',
           (tester) async {
         tester.view.physicalSize = Size(width, 720);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        String? requestedReceipt;
+        final requests = <String>[];
+        var pending = Completer<void>();
         await tester.pumpWidget(localizedApp(
           locale: locale,
           brightness: width == 320 ? Brightness.dark : Brightness.light,
@@ -78,8 +83,9 @@ void main() {
                 'text': '500 GDS',
               })
             ]),
-            saveReceipt: (id) async {
-              requestedReceipt = id;
+            saveReceipt: (id) {
+              requests.add(id);
+              return pending.future;
             },
             onSend: (_, __) async {},
             onPaymentProof: () {},
@@ -91,9 +97,46 @@ void main() {
           'en': 'Download PDF receipt',
           'cr': 'Telechaje resi PDF la'
         }[locale.languageCode]!);
+        final receipt = find.byKey(const ValueKey('test-payment'));
+        final button = find.descendant(
+            of: receipt, matching: find.bySubtype<TextButton>());
+        final loader =
+            find.descendant(of: receipt, matching: find.byType(CholotoLoader));
+        final size = tester.getSize(button);
+        expect(loader, findsNothing);
+
         await tester.tap(download);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(loader, findsOneWidget);
+        expect(tester.getSize(button), size);
+        expect((tester.getCenter(loader) - tester.getCenter(button)).distance,
+            lessThan(1));
+        expect(tester.widget<TextButton>(button).onPressed, isNull);
+        await tester.tapAt(tester.getCenter(button));
+        await tester.pump();
+        expect(requests, ['test-payment']);
+        expect(loader, findsOneWidget);
+
+        pending.complete();
         await tester.pumpAndSettle();
-        expect(requestedReceipt, 'test-payment');
+        expect(loader, findsNothing);
+        expect(tester.getSize(button), size);
+        expect(tester.widget<TextButton>(button).onPressed, isNotNull);
+        expect(find.byType(SnackBar), findsNothing);
+
+        pending = Completer<void>();
+        await tester.tap(download);
+        await tester.pump();
+        expect(requests, ['test-payment', 'test-payment']);
+        expect(loader, findsOneWidget);
+        pending.completeError(StateError('offline'));
+        await tester.pumpAndSettle();
+        expect(loader, findsNothing);
+        expect(tester.getSize(button), size);
+        expect(tester.widget<TextButton>(button).onPressed, isNotNull);
+        expect(find.text(supportText(tester.element(button), 'receiptError')),
+            findsOneWidget);
         expect(find.byKey(const ValueKey('support-message-field')),
             findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -290,6 +333,8 @@ void main() {
 
   testWidgets('chat renders an attached image from the private loader',
       (tester) async {
+    final pending = Completer<Uint8List>();
+    var reads = 0;
     final encoded =
         Uint8List.fromList(img.encodeJpg(img.Image(width: 32, height: 24)));
     await tester.pumpWidget(localizedApp(
@@ -305,15 +350,22 @@ void main() {
             'created_at': DateTime(2026, 9, 8),
           }),
         ]),
-        loadImage: (messageId) async {
+        loadImage: (messageId) {
           expect(messageId, 'image-1');
-          return encoded;
+          reads++;
+          return pending.future;
         },
         onSend: (_, __) async {},
       ),
     ));
+    await tester.pump();
+    await tester.pump(CholotoLoader.period);
+    expect(tester.widget<CholotoLoader>(find.byType(CholotoLoader)).onPrimary,
+        isTrue);
+    expect(reads, 1);
+    pending.complete(encoded);
     await tester.pumpAndSettle();
-
+    expect(find.byType(CholotoLoader), findsNothing);
     expect(find.byKey(const ValueKey('support-image-image-1')), findsOneWidget);
     expect(find.text('Photo'), findsOneWidget);
     expect(tester.takeException(), isNull);

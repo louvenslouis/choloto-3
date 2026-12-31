@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 
 import 'package:choloto/autres/bingo/bingo/bingo_comment_service.dart';
 import 'package:choloto/autres/bingo/bingo/bingo_public_comments_sheet.dart';
+import 'package:choloto/community/community_story_messages.dart';
+import 'package:choloto/community/community_story_service.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:flutter/material.dart';
@@ -141,6 +143,69 @@ void main() {
   for (final language in ['fr', 'en', 'cr']) {
     for (final brightness in Brightness.values) {
       for (final size in [const Size(320, 640), const Size(1024, 768)]) {
+        testWidgets('Bingo suspension $language ${brightness.name} $size',
+            (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.view.resetViewInsets);
+          final until = DateTime(2027, 1, 2, 14, 37);
+          final automatic = brightness == Brightness.dark;
+          final controller = TextEditingController(text: 'Bravo CHOLOTO');
+          await tester.pumpWidget(_app(
+              controller: controller,
+              language: language,
+              brightness: brightness,
+              textScale: size.width < 400 ? 1.4 : 1,
+              loader: () async => _comments(),
+              submitter: (_) async => throw CommunityStoryException(
+                  'permission-denied',
+                  suspendedUntil: until,
+                  automaticSuspension: automatic)));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Open'));
+          await tester.pumpAndSettle();
+          tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+          await tester.pumpAndSettle();
+          final send = find.byKey(const ValueKey('bingo-comment-sheet-submit'));
+          await tester.tap(send);
+          await tester.pumpAndSettle();
+          final context = tester.element(send);
+          final strings = FFLocalizations.of(context);
+          final expected =
+              strings.suspended(context, until, automatic: automatic);
+          expect(find.text(expected), findsOneWidget);
+          expect(find.text(strings.getText('bingo_story_comment_error')),
+              findsNothing);
+          expect(find.byKey(const ValueKey('bingo-comment-optimistic')),
+              findsNothing);
+          expect(controller.text, 'Bravo CHOLOTO');
+          expect(tester.getRect(send).bottom,
+              lessThanOrEqualTo(size.height - 280));
+          expect(tester.takeException(), isNull);
+          await _capture(tester,
+              'suspension-$language-${brightness.name}-${size.width.toInt()}');
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          final message = tester.getRect(find.text(expected));
+          expect(
+              message.top,
+              greaterThan(tester
+                  .getRect(
+                      find.byKey(const ValueKey('bingo-comment-sheet-close')))
+                  .bottom));
+          expect(message.bottom, lessThan(tester.getRect(send).top));
+          expect(tester.takeException(), isNull);
+          await _capture(tester,
+              'suspension-full-$language-${brightness.name}-${size.width.toInt()}');
+          controller.text = 'Nouvelle idée';
+          await tester.pumpAndSettle();
+          expect(find.text(expected), findsNothing);
+          await tester.pumpWidget(const SizedBox());
+          controller.dispose();
+        });
+
         testWidgets('comments $language ${brightness.name} $size with keyboard',
             (tester) async {
           tester.view.physicalSize = size;

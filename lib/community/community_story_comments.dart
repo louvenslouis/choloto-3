@@ -60,7 +60,7 @@ class _CommentsState extends State<_Comments> with WidgetsBindingObserver {
   String? _cursor;
   String? _loadError;
   String? _sendError;
-  DateTime? _suspendedUntil;
+  CommunityStoryException? _suspension;
   bool _loading = false;
   bool _sending = false;
   bool _expired = false;
@@ -157,10 +157,15 @@ class _CommentsState extends State<_Comments> with WidgetsBindingObserver {
       if (code == 'not-found') {
         _expire();
       } else {
+        if (error is CommunityStoryException && error.suspendedUntil != null) {
+          FocusScope.of(context).unfocus();
+        }
         setState(() {
           _sendError = code;
-          _suspendedUntil =
-              error is CommunityStoryException ? error.suspendedUntil : null;
+          _suspension =
+              error is CommunityStoryException && error.suspendedUntil != null
+                  ? error
+                  : null;
         });
       }
     } finally {
@@ -268,13 +273,19 @@ class _CommentsState extends State<_Comments> with WidgetsBindingObserver {
                   },
                 )),
                 if (_sendError != null)
-                  Text(
-                      _suspendedUntil != null
-                          ? l.suspended(context, _suspendedUntil!)
-                          : _sendError == 'unavailable'
-                              ? l.communityOffline
-                              : l.getText('bingo_story_comment_error'),
-                      style: theme.bodySmall.copyWith(color: theme.error)),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Text(
+                          _suspension != null
+                              ? l.suspended(
+                                  context, _suspension!.suspendedUntil!,
+                                  automatic: _suspension!.automaticSuspension)
+                              : _sendError == 'unavailable'
+                                  ? l.communityOffline
+                                  : l.getText('bingo_story_comment_error'),
+                          style: theme.bodySmall.copyWith(color: theme.error)),
+                    ),
+                  ),
                 SizedBox(height: s.sm),
                 CommunityWritingAccess(
                     child: Row(

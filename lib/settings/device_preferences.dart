@@ -31,6 +31,10 @@ class DevicePreferences extends ChangeNotifier {
   bool get soundEffects => _soundEffects;
   bool get reduceMotion => _reduceMotion;
 
+  // SharedPreferences caches the same instance used by restore().
+  static Future<bool> startupReduceMotion() async =>
+      (await SharedPreferences.getInstance()).get(_motionKey) == true;
+
   void restore(SharedPreferences storage) {
     _storage = storage;
     _market = HomeDrawMarket.values.asNameMap()[storage.get(_marketKey)] ??

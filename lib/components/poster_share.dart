@@ -11,6 +11,7 @@ import '/croix/croix_share_platform.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
 import '/flutter_flow/internationalization.dart';
+import 'choloto_loader.dart';
 
 class PosterShareButton extends StatelessWidget {
   const PosterShareButton(
@@ -31,6 +32,7 @@ class PosterShareButton extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 48, minWidth: 180),
         child: FFButtonWidget(
           text: strings.getText('croix_share_image'),
+          loadingIndicator: const CholotoLoader(width: 48, onPrimary: true),
           icon: Icon(Icons.ios_share_rounded, size: 20, color: theme.onPrimary),
           options: FFButtonOptions(
             padding: EdgeInsets.symmetric(

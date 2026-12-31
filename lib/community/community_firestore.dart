@@ -21,7 +21,17 @@ class _CommunityDocument {
   DateTime get created => DateTime.parse(data['createdAt'] as String);
   DateTime get expiry => created.add(const Duration(days: 1));
   bool get expired => !now().isBefore(expiry);
-  bool get active => exists && data['removed'] == false && !expired;
+  bool visibleTo(String? uid) {
+    if (!exists || data['removed'] == true || expired) return false;
+    if (data['removed'] == false) return true;
+    final until = data['suspendedUntil'];
+    if (until is! String) return false;
+    // Skip hidden content without looking up every author's private ban.
+    // Firestore independently verifies ownership before serving the body.
+    return !DateTime.parse(until).isAfter(now()) ||
+        (uid != null && data['ownerTag'] == _hash('community-owner:$id:$uid'));
+  }
+
   CommunityMedia? get media => switch (data['media']) {
         'image' => CommunityMedia.image,
         'voice' => CommunityMedia.voice,
@@ -177,7 +187,8 @@ class _CommunityDb {
     final until = ban.data['until'];
     if (until is String && DateTime.parse(until).isAfter(ban.now())) {
       throw CommunityStoryException('permission-denied',
-          suspendedUntil: DateTime.parse(until));
+          suspendedUntil: DateTime.parse(until),
+          automaticSuspension: ban.data['appliedBy'] == 'automatic');
     }
     return id;
   }
@@ -191,7 +202,7 @@ class _CommunityDb {
   List<_Map> proof(String path, _Actor actor) => [
         if (actor.secret != null)
           write('$path/proofs/${actor.key}', {'secret': actor.secret},
-              time: 'at')
+              times: const ['at'])
       ];
 
   Future<dynamic> _request(String rpc, _Map body) async {
@@ -246,12 +257,15 @@ class _CommunityDb {
 
   _Map _fields(_Map fields) => fields.map((k, v) =>
       MapEntry(k, v is bool ? {'booleanValue': v} : {'stringValue': v}));
-  _Map write(String path, _Map values, {bool create = false, String? time}) => {
+  _Map write(String path, _Map values,
+          {bool create = false, List<String> times = const []}) =>
+      {
         'update': {'name': '$prefix/$path', 'fields': _fields(values)},
         if (create) 'currentDocument': {'exists': false},
-        if (time != null)
+        if (times.isNotEmpty)
           'updateTransforms': [
-            {'fieldPath': time, 'setToServerValue': 'REQUEST_TIME'}
+            for (final time in times)
+              {'fieldPath': time, 'setToServerValue': 'REQUEST_TIME'}
           ]
       };
   _Map patch(String path, _Map values, {String? version}) => {
@@ -339,7 +353,7 @@ class _CommunityDb {
 
   Future<CommunityPost?> loadPost(_CommunityDocument doc,
       {bool filterHidden = true}) async {
-    if (!doc.active) return null;
+    if (!doc.visibleTo(uid)) return null;
     final path = doc.path;
     final key = await actor(doc.id, 'likes');
     try {
@@ -380,7 +394,8 @@ class _CommunityDb {
           now: doc.now);
     } on CommunityStoryException catch (error) {
       // A concurrent removal or expiry can fall between the index and content reads.
-      if (error.code == 'permission-denied' && !(await read(path)).active) {
+      if (error.code == 'permission-denied' &&
+          !(await read(path)).visibleTo(uid)) {
         return null;
       }
       rethrow;

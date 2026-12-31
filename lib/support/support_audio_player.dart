@@ -4,6 +4,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
 import 'package:flutter/material.dart';
 
+import '/components/choloto_loader.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import 'support_audio.dart';
@@ -400,14 +401,11 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           if (_loading)
-            SizedBox(
-                width: 48,
-                height: 48,
-                child: Padding(
-                  padding: EdgeInsets.all(tokens.spacing.sm),
-                  child:
-                      CircularProgressIndicator(color: color, strokeWidth: 2),
-                ))
+            SizedBox.square(
+              dimension: kMinInteractiveDimension,
+              child: Center(
+                  child: CholotoLoader(width: 44, onPrimary: widget.onPrimary)),
+            )
           else
             Listener(
                 onPointerDown: widget.onPlayPointerDown,

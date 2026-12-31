@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '/components/choloto_loader.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/payments/proof_image.dart';
 import 'support_conversation.dart';
@@ -826,6 +827,7 @@ class _MessageBubble extends StatelessWidget {
                 key: ValueKey('support-image-${message.id}'),
                 messageId: message.id,
                 loadImage: loadImage,
+                onPrimary: !fromAdmin,
               ),
               SizedBox(height: tokens.spacing.sm),
             ],
@@ -884,19 +886,30 @@ class _ReceiptButtonState extends State<_ReceiptButton> {
   }
 
   @override
-  Widget build(BuildContext context) => TextButton.icon(
-        onPressed: _busy ? null : _download,
-        style: TextButton.styleFrom(
-          foregroundColor: FlutterFlowTheme.of(context).primary,
-          textStyle: FlutterFlowTheme.of(context).labelLarge,
-          minimumSize: const Size(48, 48),
+  Widget build(BuildContext context) {
+    final theme = FlutterFlowTheme.of(context);
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        // Keep the action's original dimensions and accessible name.
+        Opacity(
+          opacity: _busy ? 0 : 1,
+          alwaysIncludeSemantics: true,
+          child: TextButton.icon(
+            onPressed: _busy ? null : _download,
+            style: TextButton.styleFrom(
+              foregroundColor: theme.primary,
+              textStyle: theme.labelLarge,
+              minimumSize: const Size(48, 48),
+            ),
+            icon: const Icon(Icons.file_download_outlined),
+            label: Text(supportText(context, 'downloadReceipt')),
+          ),
         ),
-        icon: _busy
-            ? const SizedBox.square(
-                dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Icon(Icons.file_download_outlined),
-        label: Text(supportText(context, 'downloadReceipt')),
-      );
+        if (_busy) const CholotoLoader(width: 78),
+      ],
+    );
+  }
 }
 
 class _SelectedImagePreview extends StatelessWidget {
@@ -950,10 +963,12 @@ class _SupportMessageImage extends StatefulWidget {
     super.key,
     required this.messageId,
     required this.loadImage,
+    required this.onPrimary,
   });
 
   final String messageId;
   final LoadSupportImage? loadImage;
+  final bool onPrimary;
 
   @override
   State<_SupportMessageImage> createState() => _SupportMessageImageState();
@@ -996,14 +1011,10 @@ class _SupportMessageImageState extends State<_SupportMessageImage> {
           );
         }
         if (!snapshot.hasData) {
-          return SizedBox(
-            width: 48,
-            height: 48,
-            child: Padding(
-              padding: EdgeInsets.all(tokens.spacing.sm),
-              child: CircularProgressIndicator(
-                  strokeWidth: 2, color: theme.primary),
-            ),
+          return SizedBox.square(
+            dimension: kMinInteractiveDimension,
+            child: Center(
+                child: CholotoLoader(width: 48, onPrimary: widget.onPrimary)),
           );
         }
         final bytes = snapshot.data!;

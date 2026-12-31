@@ -31,6 +31,16 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "body",
+      "fieldPath": "uid",
+      "indexes": [
+        { "queryScope": "COLLECTION", "order": "ASCENDING" },
+        { "queryScope": "COLLECTION", "order": "DESCENDING" },
+        { "queryScope": "COLLECTION", "arrayConfig": "CONTAINS" },
+        { "queryScope": "COLLECTION_GROUP", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "appAudience",
       "fieldPath": "expiresAt",
       "ttl": true,

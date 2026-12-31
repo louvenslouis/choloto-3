@@ -19,6 +19,52 @@ Matcher errorCode(String code) =>
     isA<CommunityStoryException>().having((error) => error.code, 'code', code);
 
 void main() {
+  test('a member can still report once under the previous Firestore rules',
+      () async {
+    final token = base64UrlEncode(utf8
+        .encode('{"sub":"reader","firebase":{"sign_in_provider":"password"}}'));
+    final attempts = <List<String>>[];
+    String? path;
+    final service = CommunityStoryService(
+        endpoint: testEndpoint,
+        memberToken: () async => 'test.$token.test',
+        client: MockClient((request) async {
+          final body = jsonDecode(request.body);
+          if (request.url.path.endsWith(':batchGet')) {
+            path ??= body['documents'].single;
+            expect(body['documents'].single, path);
+            expect(path, contains('/communityFeed/$id/reports/m'));
+            return http.Response(
+                jsonEncode([
+                  {
+                    'readTime': '2026-01-01T00:00:00Z',
+                    if (attempts.length == 2)
+                      'found': {'updateTime': '2026-01-01T00:00:00Z'}
+                  }
+                ]),
+                200);
+          }
+          final write = body['writes'].single;
+          expect(write['update']['name'], path);
+          expect(write['currentDocument']['exists'], false);
+          attempts.add([
+            for (final entry in write['updateTransforms'])
+              entry['fieldPath'] as String
+          ]);
+          if (attempts.length == 1) {
+            return http.Response(
+                '{"error":{"status":"PERMISSION_DENIED"}}', 403);
+          }
+          return http.Response('{}', 200);
+        }));
+    await service.report(id);
+    await service.report(id);
+    expect(attempts, [
+      ['createdAt', 'memberAt'],
+      ['createdAt']
+    ]);
+  });
+
   test('legacy guest and member lists can be restored without dates', () async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();

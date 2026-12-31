@@ -1,5 +1,6 @@
 // firebase emulators:exec --only firestore,auth,storage,functions --project demo-choloto "node tests/community_media.mjs"
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {createRequire} from "node:module";
 import {readFile} from "node:fs/promises";
 import {setTimeout as delay} from "node:timers/promises";
@@ -23,24 +24,26 @@ const bucket = admin.storage().bucket();
 const endpoint = "http://127.0.0.1:5001/demo-choloto/northamerica-northeast1/communityMedia";
 const jpg = await readFile(new URL("../../assets/images/bg_bingo_-_Moyenne.jpeg", import.meta.url));
 const auth = "http://" + process.env.FIREBASE_AUTH_EMULATOR_HOST;
-async function signup(email) {
-  const r = await fetch(auth + "/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo", {
+async function account(email, action = "signUp") {
+  const r = await fetch(auth + "/identitytoolkit.googleapis.com/v1/accounts:" + action + "?key=demo", {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({...(email && {email, password: "demo-password"}), returnSecureToken: true}),
   });
   assert.equal(r.status, 200);
   return r.json();
 }
-const owner = await signup("author@community.test");
-const other = await signup("other@community.test");
-const anonymous = await signup();
+const owner = await account("author@community.test");
+const other = await account("other@community.test");
+const anonymous = await account();
 const post = (actor, requestId, text = "", bytes = jpg, type = "image/jpeg") =>
   fetch(endpoint, {method: "POST", body: bytes, headers: {
     ...(actor && {Authorization: "Bearer " + actor.idToken}),
     "Content-Type": type, "Accept-Language": "cr", "X-Request-Id": requestId,
     "X-Community-Caption": Buffer.from(text).toString("base64"),
   }});
-const get = (id) => fetch(endpoint + "?id=" + id);
+const get = (id, actor) => fetch(endpoint + "?id=" + id, actor && {
+  headers: {Authorization: "Bearer " + actor.idToken},
+});
 async function check(response, expected) {
   const r = await response;
   if (r.status !== expected) assert.fail(r.status + " expected " + expected + " " + (await r.text()).slice(0, 250));
@@ -59,8 +62,15 @@ await check(post(owner, request, "", gzipSync(jpg), "application/gzip"), 400);
 await check(post(owner, request, "", gzipSync(Buffer.alloc(480045)), "application/gzip"), 400);
 await check(post(owner, request, "a".repeat(501)), 400);
 const ban = db.doc("communityBans/" + other.localId);
-await ban.set({until: new Date(Date.now() + 3600000)});
-await check(post(other, request), 403);
+const suspendedUntil = Date.now() + 3600000;
+await ban.set({until: new Date(suspendedUntil)});
+assert.deepEqual(await (await check(post(other, request), 403)).json(), {
+  code: "permission-denied", suspendedUntil,
+});
+await ban.update({appliedBy: "automatic"});
+assert.deepEqual(await (await check(post(other, request), 403)).json(), {
+  code: "permission-denied", suspendedUntil, automaticSuspension: true,
+});
 assert.equal((await db.collection("communityMediaExpiry").get()).size, 0);
 const [id, retry] = await Promise.all([create(owner, request), create(owner, request)]);
 assert.equal(retry, id);
@@ -80,6 +90,25 @@ assert.deepEqual((await file.download())[0], jpg);
 const guestRead = await check(get(id), 200);
 assert.match(guestRead.headers.get("cache-control"), /no-store/);
 assert.deepEqual(Buffer.from(await guestRead.arrayBuffer()), jpg);
+// A suspended story remains available to its author and to moderation only.
+const moderator = await account("media-moderator@community.test");
+await admin.auth().setCustomUserClaims(moderator.localId, {admin: true});
+const staff = await account(moderator.email, "signInWithPassword");
+const unverified = await account("sanonmaeva064@gmail.com");
+await admin.auth().updateUser(unverified.localId, {emailVerified: true});
+const verified = await account(unverified.email, "signInWithPassword");
+const masked = {removed: null, suspendedUntil: new Date(Date.now() + 3600000)};
+await root.update(masked);
+for (const actor of [undefined, anonymous, other, unverified, {idToken: "invalid"}]) {
+  await check(get(id, actor), 404);
+}
+for (const actor of [owner, staff, verified]) {
+  const image = await check(get(id, actor), 200);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), jpg);
+}
+await root.update({suspendedUntil: new Date(Date.now() - 1000)});
+await check(get(id), 200);
+await root.update({removed: false, suspendedUntil: admin.firestore.FieldValue.delete()});
 const direct = "http://" + process.env.FIREBASE_STORAGE_EMULATOR_HOST + "/v0/b/" + storageBucket +
     "/o/" + encodeURIComponent(file.name) + "?alt=media";
 for (const actor of [null, owner, other]) {
@@ -95,6 +124,11 @@ const patch = (actor, key, value) => fetch(bodyUrl + "?updateMask.fieldPaths=" +
   body: JSON.stringify({fields: {[key]: {stringValue: value}}}),
 });
 await ban.delete();
+const legacyKey = createHash("sha256").update(JSON.stringify(["auth", other.localId])).digest("hex");
+const legacyBan = db.doc("communitySuspensions/" + legacyKey);
+await legacyBan.set({until: suspendedUntil, appliedBy: "automatic"});
+await check(post(other, request), 403);
+await legacyBan.delete();
 await check(patch(other, "text", "forged"), 403);
 await check(patch(owner, "mediaId", "a".repeat(20)), 403);
 await check(patch(owner, "text", "Chans"), 200);
@@ -107,8 +141,10 @@ const sweep = (when, storage = bucket) => createCommunityMedia({
 await sweep(until - 1);
 assert.equal((await file.exists())[0], true);
 assert.equal((await db.collection("communityMediaExpiry").get()).size, 1);
-await root.update({createdAt: new Date(Date.now() - 86400001)});
+await root.update({...masked, createdAt: new Date(Date.now() - 86400001)});
 await check(get(id), 404);
+await check(get(id, owner), 404);
+await check(get(id, staff), 404);
 await check(post(owner, request), 404);
 await assert.rejects(sweep(until, {file: () => ({delete: async () => { throw Error("offline"); }})}));
 assert.equal((await job.get()).exists, true);
@@ -124,6 +160,9 @@ const removedBody = removedRoot.collection("body").doc("post");
 const removedId = (await removedBody.get()).get("mediaId");
 const removedFile = bucket.file("communityMedia/" + removed + "/" + removedId + ".jpg");
 assert.equal((await removedFile.exists())[0], true);
+await removedRoot.update({...masked, removed: true});
+await check(get(removed, staff), 404);
+await check(get(removed, owner), 404);
 await db.batch().update(removedRoot, {removed: true}).delete(removedBody).commit();
 await check(get(removed), 404);
 for (let i = 0; i < 60 && (await removedFile.exists())[0]; i++) await delay(250);
@@ -181,6 +220,13 @@ for (const encoding of ["gzip", "identity"]) {
   assert.deepEqual(Buffer.from(await audio.arrayBuffer()), wav);
 }
 const oldId = await create(owner, "plain-voice-request-1234", "", wav, "audio/wav");
+await db.doc("communityFeed/" + voiceId).update(masked);
+await check(fetch(endpoint + "?id=" + voiceId + "&voice=gzip"), 404);
+const privateAudio = await check(fetch(endpoint + "?id=" + voiceId + "&voice=gzip", {
+  headers: {Authorization: "Bearer " + owner.idToken, "Accept-Encoding": "gzip"},
+}), 200);
+assert.equal(privateAudio.headers.get("content-encoding"), "gzip");
+assert.deepEqual(Buffer.from(await privateAudio.arrayBuffer()), wav);
 const plain = await check(fetch(endpoint + "?id=" + oldId + "&voice=gzip"), 200);
 assert.equal(plain.headers.get("content-encoding"), null);
 assert.deepEqual(Buffer.from(await plain.arrayBuffer()), wav);

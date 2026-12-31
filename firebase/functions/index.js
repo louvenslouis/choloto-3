@@ -71,6 +71,16 @@ exports.communityModeration = functions.region("northamerica-northeast1")
   .runWith({memory: "256MB", timeoutSeconds: 540, maxInstances: 3})
   .https.onCall(createCommunityModeration({firestore: admin.firestore()}));
 
+const {onCommunityReportCreated} = require("./community_auto_suspension");
+exports.onCommunityReportCreated = functions.region("northamerica-northeast1")
+  .runWith({failurePolicy: true, maxInstances: 5})
+  .firestore.document("communityFeed/{post}/reports/{key}").onCreate(onCommunityReportCreated);
+
+const {syncCommunityVisibility} = require("./community_visibility");
+exports.syncCommunityVisibility = functions.region("northamerica-northeast1")
+  .runWith({failurePolicy: true, maxInstances: 3, timeoutSeconds: 120})
+  .firestore.document("communityBans/{uid}").onWrite(syncCommunityVisibility);
+
 const {createCommunityMedia} = require("./community_media");
 const communityMedia = createCommunityMedia({
   firestore: admin.firestore(),
