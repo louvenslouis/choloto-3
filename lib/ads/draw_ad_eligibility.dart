@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:rxdart/rxdart.dart';
 
+import '/services/vip_clock.dart';
+
 bool isConfirmedFreeProfile({
   required String uid,
   required Map<String, dynamic>? data,
@@ -27,20 +29,30 @@ Stream<DrawAdAccount> watchDrawAdAccount() =>
           .collection('user')
           .doc(user.uid)
           .snapshots(includeMetadataChanges: true)
-          .map<DrawAdAccount>((profile) {
+          .switchMap<DrawAdAccount>((profile) {
         if (profile.metadata.isFromCache || profile.metadata.hasPendingWrites) {
-          return checking;
+          return Stream.value(checking);
         }
-        final free = isConfirmedFreeProfile(
-          uid: user.uid,
-          data: profile.data(),
-          fromCache: profile.metadata.isFromCache,
-          pendingWrites: profile.metadata.hasPendingWrites,
-          now: DateTime.now(),
-        );
-        return (freeUid: free ? user.uid : null, checking: false);
+        return drawAdAccountForProfile(user.uid, profile.data());
       }).startWith(checking);
     }).distinct();
 
 Stream<String?> watchFreeDrawAccount() =>
     watchDrawAdAccount().map((account) => account.freeUid).distinct();
+
+Stream<DrawAdAccount> drawAdAccountForProfile(
+    String uid, Map<String, dynamic>? data) {
+  final end = data?['end_sub'];
+  if (end is! Timestamp || (data!.containsKey('uid') && data['uid'] != uid)) {
+    return Stream.value((freeUid: null, checking: false));
+  }
+  // Preserve the historical strict "before" boundary for ad eligibility.
+  return VipClock.instance
+      .watch(end.toDate().add(const Duration(milliseconds: 1)))
+      .map<DrawAdAccount>((now) {
+    if (now == null) return (freeUid: null, checking: true);
+    final free = isConfirmedFreeProfile(
+        uid: uid, data: data, fromCache: false, pendingWrites: false, now: now);
+    return (freeUid: free ? uid : null, checking: false);
+  }).distinct();
+}

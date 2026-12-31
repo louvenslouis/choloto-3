@@ -3,6 +3,7 @@ import 'dart:async';
 import '/backend/backend.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
+import '/services/vip_clock.dart';
 import '/settings/upgrade/subscription_transaction.dart';
 import 'package:flutter/material.dart';
 import 'package:rxdart/rxdart.dart';
@@ -31,8 +32,7 @@ class MemberVipBadge extends StatefulWidget {
 }
 
 class _MemberVipBadgeState extends State<MemberVipBadge> {
-  late Stream<_BadgeHistory> _stream;
-  Timer? _clock;
+  late Stream<_BadgeHistory> _stream = _watch();
 
   Stream<_BadgeHistory> _watch() {
     final tiers = FirebaseFirestore.instance
@@ -49,86 +49,62 @@ class _MemberVipBadgeState extends State<MemberVipBadge> {
   }
 
   @override
-  void initState() {
-    super.initState();
-    _stream = _watch();
-    _scheduleRefresh();
-  }
-
-  @override
-  void didUpdateWidget(MemberVipBadge oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.user.endSub != widget.user.endSub) _scheduleRefresh();
-  }
-
-  void _scheduleRefresh() {
-    _clock?.cancel();
-    final remaining = widget.user.endSub?.difference(DateTime.now());
-    if (remaining == null || remaining.isNegative) return;
-    const minute = Duration(minutes: 1);
-    final untilExpired = remaining + const Duration(milliseconds: 1);
-    _clock = Timer(untilExpired < minute ? untilExpired : minute, () {
-      setState(() {});
-      _scheduleRefresh();
-    });
-  }
-
-  @override
-  void dispose() {
-    _clock?.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) => StreamBuilder<_BadgeHistory>(
         stream: _stream,
-        builder: (context, snapshot) {
-          final user = widget.user;
-          final now = DateTime.now();
-          final active = hasActiveVipForBadge(
-            expiry: user.endSub,
-            created: user.createdTime,
-            onboarded: user.onboardingCompletedAt,
-            now: now,
-          );
-          final expanded = widget.expandedBuilder;
-          if (snapshot.hasError && active) {
-            final l = FFLocalizations.of(context);
-            final label = l.getVariableText(
-                frText: 'Recharger le badge',
-                enText: 'Reload badge',
-                crText: 'Rechaje badj la');
-            void retry() => setState(() => _stream = _watch());
-            if (!widget.showCollection || expanded != null) {
-              final button = IconButton(
-                  icon: const Icon(Icons.refresh_rounded),
-                  onPressed: retry,
-                  tooltip: label);
-              return expanded?.call(null, button) ?? button;
+        builder: (context, snapshot) => VipTimeBuilder(
+          // The badge remains active at the exact expiry timestamp.
+          expiration: widget.user.endSub?.add(const Duration(milliseconds: 1)),
+          interval: const Duration(minutes: 1),
+          builder: (context, now) {
+            final expanded = widget.expandedBuilder;
+            if (now == null) {
+              return expanded?.call(null, null) ?? const SizedBox.shrink();
             }
-            return TextButton.icon(
-                icon: const Icon(Icons.refresh_rounded),
-                onPressed: retry,
-                label: Text(label));
-          }
-          final data = snapshot.data;
-          if (snapshot.hasError || data == null) {
-            return expanded?.call(null, null) ?? const SizedBox.shrink();
-          }
-          final time = verifiedVipTime(
-              history: data.receipts,
+            final user = widget.user;
+            final active = hasActiveVipForBadge(
               expiry: user.endSub,
-              memberTime: user.memberTime,
               created: user.createdTime,
               onboarded: user.onboardingCompletedAt,
-              now: now);
-          return VipBadgeView(
-              tiers: data.tiers,
-              time: time,
-              active: active,
-              showCollection: widget.showCollection,
-              expandedBuilder: expanded);
-        },
+              now: now,
+            );
+            if (snapshot.hasError && active) {
+              final l = FFLocalizations.of(context);
+              final label = l.getVariableText(
+                  frText: 'Recharger le badge',
+                  enText: 'Reload badge',
+                  crText: 'Rechaje badj la');
+              void retry() => setState(() => _stream = _watch());
+              if (!widget.showCollection || expanded != null) {
+                final button = IconButton(
+                    icon: const Icon(Icons.refresh_rounded),
+                    onPressed: retry,
+                    tooltip: label);
+                return expanded?.call(null, button) ?? button;
+              }
+              return TextButton.icon(
+                  icon: const Icon(Icons.refresh_rounded),
+                  onPressed: retry,
+                  label: Text(label));
+            }
+            final data = snapshot.data;
+            if (snapshot.hasError || data == null) {
+              return expanded?.call(null, null) ?? const SizedBox.shrink();
+            }
+            final time = verifiedVipTime(
+                history: data.receipts,
+                expiry: user.endSub,
+                memberTime: user.memberTime,
+                created: user.createdTime,
+                onboarded: user.onboardingCompletedAt,
+                now: now);
+            return VipBadgeView(
+                tiers: data.tiers,
+                time: time,
+                active: active,
+                showCollection: widget.showCollection,
+                expandedBuilder: expanded);
+          },
+        ),
       );
 }
 

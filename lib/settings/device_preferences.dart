@@ -24,7 +24,7 @@ class DevicePreferences extends ChangeNotifier {
   HomeDrawMarket _market = HomeDrawMarket.ny;
   ReadingSize _size = ReadingSize.system;
   bool _reduceMotion = false;
-  bool _soundEffects = false;
+  bool _soundEffects = true;
 
   HomeDrawMarket get market => _market;
   ReadingSize get size => _size;
@@ -37,7 +37,7 @@ class DevicePreferences extends ChangeNotifier {
         HomeDrawMarket.ny;
     _size = ReadingSize.values.asNameMap()[storage.get(_sizeKey)] ??
         ReadingSize.system;
-    _soundEffects = storage.get(_soundKey) == true;
+    _soundEffects = storage.get(_soundKey) != false;
     _reduceMotion = storage.get(_motionKey) == true;
   }
 

@@ -3,6 +3,7 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'story_sound_button.dart';
 
 const cholotoStoryAspectRatio = 9.0 / 16.0;
 const cholotoStoryMobileBreakpoint = 600.0;
@@ -54,6 +55,7 @@ class StoryViewerShell extends StatefulWidget {
     this.publishedAt,
     this.publishedAge,
     this.headerAction,
+    this.soundButton,
     this.headerDetailColor,
     this.background,
     this.bottomOverlay,
@@ -79,6 +81,7 @@ class StoryViewerShell extends StatefulWidget {
   final DateTime? publishedAt;
   final String? publishedAge;
   final Widget? headerAction;
+  final StorySoundButton? soundButton;
   final Color? headerDetailColor;
   final int storyCount;
   final int currentStoryIndex;
@@ -184,6 +187,25 @@ class _StoryViewerShellState extends State<StoryViewerShell> {
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
+    final controls = <Widget>[
+      if (widget.showHeader && widget.headerAction != null)
+        SizedBox.square(
+            dimension: StorySoundButton.size, child: widget.headerAction),
+      if ((widget.showClose || widget.showHeader) && widget.soundButton != null)
+        widget.soundButton!,
+      if (widget.showClose)
+        Tooltip(
+          message: widget.closeLabel,
+          child: FlutterFlowIconButton(
+            key: ValueKey('${widget.keyPrefix}-story-close-button'),
+            borderRadius: theme.designToken.radius.sm,
+            buttonSize: StorySoundButton.size,
+            icon:
+                Icon(Icons.close_outlined, color: theme.primaryText, size: 24),
+            onPressed: widget.onClose,
+          ),
+        ),
+    ];
     final frame = ColoredBox(
       color: theme.primaryBackground,
       child: Focus(
@@ -211,16 +233,21 @@ class _StoryViewerShellState extends State<StoryViewerShell> {
                   keyPrefix: widget.keyPrefix,
                   title: widget.title,
                   avatar: widget.avatar,
-                  action: widget.headerAction,
+                  controlCount: controls.length,
                   publishedAge: widget.publishedAge,
                   publishedAt: widget.publishedAt,
                   detailColor: widget.headerDetailColor,
                 ),
-              if (widget.showClose)
-                _StoryViewerCloseButton(
-                  keyPrefix: widget.keyPrefix,
-                  label: widget.closeLabel,
-                  onClose: widget.onClose,
+              if (controls.isNotEmpty)
+                SafeArea(
+                  child: Align(
+                    alignment: AlignmentDirectional.topEnd,
+                    child: Padding(
+                      padding: EdgeInsets.all(theme.designToken.spacing.md),
+                      child: Row(
+                          mainAxisSize: MainAxisSize.min, children: controls),
+                    ),
+                  ),
                 ),
               if (widget.storyCount > 0)
                 _StoryViewerProgress(
@@ -263,7 +290,7 @@ class _StoryViewerHeader extends StatelessWidget {
     required this.keyPrefix,
     required this.title,
     required this.avatar,
-    required this.action,
+    required this.controlCount,
     required this.publishedAge,
     required this.publishedAt,
     required this.detailColor,
@@ -272,7 +299,7 @@ class _StoryViewerHeader extends StatelessWidget {
   final String keyPrefix;
   final String title;
   final Widget avatar;
-  final Widget? action;
+  final int controlCount;
   final String? publishedAge;
   final DateTime? publishedAt;
   final Color? detailColor;
@@ -290,92 +317,60 @@ class _StoryViewerHeader extends StatelessWidget {
           padding: EdgeInsetsDirectional.fromSTEB(
             spacing.md,
             spacing.md,
-            action == null ? 72.0 : spacing.md + kMinInteractiveDimension,
+            max(72.0, spacing.md + controlCount * StorySoundButton.size),
             spacing.md,
           ),
-          child: Row(
-            key: ValueKey('$keyPrefix-story-header'),
-            children: [
-              if (action == null ||
-                  MediaQuery.sizeOf(context).shortestSide >=
-                      180 + MediaQuery.textScalerOf(context).scale(134)) ...[
-                SizedBox.square(dimension: 44.0, child: avatar),
-                SizedBox(width: spacing.sm),
-              ],
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      key: ValueKey('$keyPrefix-story-header-title'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.titleMedium.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    if (publishedAt != null)
+          child: LayoutBuilder(builder: (context, bounds) {
+            // Keep room for the title when the menu, sound and close share a row.
+            final avatarSize = controlCount <= 1
+                ? 44.0
+                : min(
+                    44.0,
+                    bounds.maxWidth -
+                        spacing.sm -
+                        MediaQuery.textScalerOf(context).scale(128));
+            return Row(
+              key: ValueKey('$keyPrefix-story-header'),
+              children: [
+                if (avatarSize >= spacing.xl) ...[
+                  SizedBox.square(dimension: avatarSize, child: avatar),
+                  SizedBox(width: spacing.sm),
+                ],
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        publishedAge ??
-                            dateTimeFormat(
-                              'relative',
-                              publishedAt!,
-                              locale: localizations.languageCode,
-                            ),
-                        key: ValueKey('$keyPrefix-story-published-age'),
+                        title,
+                        key: ValueKey('$keyPrefix-story-header-title'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.labelMedium.copyWith(
-                          color: detailColor ?? theme.secondaryText,
+                        style: theme.titleMedium.copyWith(
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                  ],
+                      if (publishedAt != null)
+                        Text(
+                          publishedAge ??
+                              dateTimeFormat(
+                                'relative',
+                                publishedAt!,
+                                locale: localizations.languageCode,
+                              ),
+                          key: ValueKey('$keyPrefix-story-published-age'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.labelMedium.copyWith(
+                            color: detailColor ?? theme.secondaryText,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              if (action != null) action!,
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StoryViewerCloseButton extends StatelessWidget {
-  const _StoryViewerCloseButton({
-    required this.keyPrefix,
-    required this.label,
-    required this.onClose,
-  });
-
-  final String keyPrefix;
-  final String label;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = FlutterFlowTheme.of(context);
-    return SafeArea(
-      child: Align(
-        alignment: AlignmentDirectional.topEnd,
-        child: Padding(
-          padding: EdgeInsets.all(theme.designToken.spacing.md),
-          child: Tooltip(
-            message: label,
-            child: FlutterFlowIconButton(
-              key: ValueKey('$keyPrefix-story-close-button'),
-              borderRadius: theme.designToken.radius.sm,
-              buttonSize: 40.0,
-              icon: Icon(
-                Icons.close_outlined,
-                color: theme.primaryText,
-                size: 24.0,
-              ),
-              onPressed: onClose,
-            ),
-          ),
+              ],
+            );
+          }),
         ),
       ),
     );

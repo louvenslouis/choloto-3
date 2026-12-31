@@ -9,6 +9,7 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/stories/bule/bule_widget.dart';
+import '/stories/story_sound_button.dart';
 import '/youtube/youtube_story_content.dart';
 import 'package:auto_size_text/auto_size_text.dart';
 import 'package:flutter/material.dart';
@@ -113,7 +114,9 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
                     padding: const EdgeInsets.all(8.0),
                     child: Column(
                       children: [
-                        _buildHeader(context, index, statuses.length),
+                        _buildHeader(context, index, statuses.length,
+                            bingo:
+                                resultsByBingo.containsKey(story.bingo?.path)),
                         const SizedBox(height: 10.0),
                         Expanded(
                           child: Container(
@@ -193,7 +196,8 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
     }
   }
 
-  Widget _buildHeader(BuildContext context, int index, int storyCount) {
+  Widget _buildHeader(BuildContext context, int index, int storyCount,
+      {bool bingo = false}) {
     final localizations = FFLocalizations.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 10.0),
@@ -232,21 +236,25 @@ class _StoryPageWidgetState extends State<StoryPageWidget> {
               },
             ),
           ),
-          FlutterFlowIconButton(
-            key: const ValueKey('story-close-button'),
-            borderRadius: 8.0,
-            buttonSize: 40.0,
-            icon: Icon(
-              Icons.close_outlined,
-              color: FlutterFlowTheme.of(context).onDecorative,
-              size: 24.0,
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            if (bingo)
+              const StorySoundButton(onChanged: BingoScreenConfetti.setSound),
+            FlutterFlowIconButton(
+              key: const ValueKey('story-close-button'),
+              borderRadius: 8.0,
+              buttonSize: 40.0,
+              icon: Icon(
+                Icons.close_outlined,
+                color: FlutterFlowTheme.of(context).onDecorative,
+                size: 24.0,
+              ),
+              onPressed: () {
+                logFirebaseEvent('STORY_close_outlined_ICN_ON_TAP');
+                logFirebaseEvent('IconButton_navigate_to');
+                context.pushNamed(HomeWidget.routeName);
+              },
             ),
-            onPressed: () {
-              logFirebaseEvent('STORY_close_outlined_ICN_ON_TAP');
-              logFirebaseEvent('IconButton_navigate_to');
-              context.pushNamed(HomeWidget.routeName);
-            },
-          ),
+          ]),
         ],
       ),
     );

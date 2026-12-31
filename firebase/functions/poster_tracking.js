@@ -17,8 +17,27 @@ function personalId(uid, visitorId) {
 // Only shareId travels in the public link. A guest retains both private
 // random values locally until the first authenticated account claims the visit.
 function createPosterTracking({firestore}) {
+  // Server-only membership check. No raw account or installation ID is stored.
+  const deviceRef = (uid, hash) => firestore.collection("posterDevices")
+    .doc(digest(JSON.stringify([uid, hash])));
+  async function remember(tx, uid, hash) {
+    if (!uid) return;
+    const ref = deviceRef(uid, hash);
+    if (!(await tx.get(ref)).exists) tx.create(ref, {created_at: timestamp()});
+  }
   return async (data, context) => {
     const {action, source, shareId, visitorId, visitId, requestId} = data || {};
+    const {auth} = context;
+    const provider = auth?.token?.firebase?.sign_in_provider;
+    const uid = provider && provider !== "anonymous" ? auth.uid : null;
+    if (action === "device") {
+      if (!uid) throw new HttpsError("unauthenticated", "Sign in to register a device.");
+      if (!valid(visitorId) || Object.keys(data).length !== 2) {
+        throw new HttpsError("invalid-argument", "Invalid device.");
+      }
+      await firestore.runTransaction(tx => remember(tx, uid, digest(visitorId)));
+      return {ok: true};
+    }
     const permanent = personal(shareId);
     const {publicationId = "", ticket = "0"} = data || {};
     const validSource = ["bingo", "croix"].includes(source) ||
@@ -34,8 +53,6 @@ function createPosterTracking({firestore}) {
         (action === "register" ? !validSource : !valid(visitId))) {
       throw new HttpsError("invalid-argument", "Invalid poster event.");
     }
-    const {auth} = context;
-    const uid = auth && auth.token.firebase?.sign_in_provider !== "anonymous" ? auth.uid : null;
     if (action === "claim" && !uid) {
       throw new HttpsError("unauthenticated", "Sign in to claim a visit.");
     }
@@ -55,6 +72,7 @@ function createPosterTracking({firestore}) {
       await firestore.runTransaction(async tx => {
         const [current, event] = await tx.getAll(linkRef, eventRef);
         if (event.exists) return;
+        await remember(tx, uid, visitor);
         if (!current.exists) {
           tx.create(linkRef, {
             ...metadata, source, author_uid: uid, author_hash: visitor, created_at: timestamp(),
@@ -71,14 +89,13 @@ function createPosterTracking({firestore}) {
     }
     // Legacy one-off UUIDs still resolve to their original document.
     if (action === "register") {
-      try {
-        await linkRef.create({
+      await firestore.runTransaction(async tx => {
+        if ((await tx.get(linkRef)).exists) return;
+        await remember(tx, uid, visitor);
+        tx.create(linkRef, {
           source, author_uid: uid, author_hash: visitor, created_at: timestamp(),
         });
-      } catch (error) {
-        // A repeat delivery must never replace the author, source or date.
-        if (error.code !== 6) throw error; // ALREADY_EXISTS
-      }
+      });
       return {ok: true};
     }
 
@@ -87,7 +104,11 @@ function createPosterTracking({firestore}) {
       const link = (await tx.get(linkRef)).data();
       if (!link) throw new HttpsError("not-found", "Unknown poster.");
       const previous = (await tx.get(visitRef)).data();
-      const self = visitor === link.author_hash || (!!uid && uid === link.author_uid);
+      const self = visitor === link.author_hash || (!!uid && uid === link.author_uid) ||
+        (!!link.author_uid && (await tx.get(deviceRef(link.author_uid, visitor))).exists);
+      // The first device is already known from legacy links. Record any new
+      // signed-in device, including a guest who signs in after opening a link.
+      if (action === "open" || previous) await remember(tx, uid, visitor);
       if (previous) {
         if (previous.share_id !== linkId || previous.visitor_hash !== visitor) {
           throw new HttpsError("permission-denied", "Invalid visit.");

@@ -31,6 +31,7 @@ import 'package:share_plus_platform_interface/share_plus_platform_interface.dart
 import 'package:choloto/services/poster_tracking.dart';
 
 import 'support/memory_firestore.dart';
+import 'support/vip_clock_fixture.dart';
 
 const _output = String.fromEnvironment('CROIX_VISUAL_DIR');
 const _historyTitles = {
@@ -497,7 +498,9 @@ void main() {
   testWidgets(
       'History opens from the public cross and only reads for the active member',
       (tester) async {
-    final member = StreamController<String?>.broadcast();
+    await installVipClock(fetch: (_) async => DateTime.utc(2026))
+        .onSession('vip');
+    final member = StreamController<CroixHistoryMember?>.broadcast();
     addTearDown(member.close);
     var calls = 0;
     final pending = Completer<CroixHistoryPage>();
@@ -537,7 +540,7 @@ void main() {
     expect(history, findsOneWidget);
     expect(find.text('Accès VIP requis'), findsOneWidget);
     expect(calls, 0);
-    member.add('vip');
+    member.add((uid: 'vip', expiration: DateTime.utc(2027)));
     await tester.pump();
     await tester.pump();
     expect(calls, 1);
@@ -563,13 +566,66 @@ void main() {
   });
 
   testWidgets(
+      'server time gates Croix reads, survives recheck and expires in place',
+      (tester) async {
+    final server = DateTime.utc(2050);
+    final expiration = server.add(const Duration(minutes: 2));
+    var ticks = Duration.zero;
+    var failed = true;
+    final clock = installVipClock(
+        fetch: (_) async {
+          if (failed) throw StateError('unreachable');
+          return server.add(ticks);
+        },
+        elapsed: () => ticks);
+    var profiles = 0, pages = 0;
+    await tester.pumpWidget(_screen(const Stream.empty(),
+        home: CroixHistoryWidget(
+          watchMember: () {
+            profiles++;
+            return Stream.value((uid: 'vip', expiration: expiration));
+          },
+          loadPage: (uid, cursor) async {
+            pages++;
+            return (entries: <CroixHistoryEntry>[], cursor: null);
+          },
+        )));
+    await tester.pump();
+    expect(pages, 0);
+    await clock.onSession('vip');
+    await tester.pumpAndSettle();
+    expect(find.text('Historique indisponible'), findsOneWidget);
+    expect(pages, 0);
+    failed = false;
+    await tester.tap(find.text('Réessayer'));
+    await tester.pumpAndSettle();
+    expect(pages, 1);
+    failed = true;
+    await clock.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('Historique indisponible'), findsOneWidget);
+    failed = false;
+    await clock.refresh();
+    await tester.pumpAndSettle();
+    ticks = const Duration(minutes: 2);
+    await tester.pump(ticks);
+    await tester.pumpAndSettle();
+    expect(find.text('Accès VIP requis'), findsOneWidget);
+    expect(profiles, 1);
+    expect(pages, 1);
+  });
+
+  testWidgets(
       'Historical pages retry from the cursor and clear when the account changes',
       (tester) async {
     var calls = 0;
+    await installVipClock(fetch: (_) async => DateTime.utc(2026))
+        .onSession('vip');
     final cursor = MemorySnapshot<Map<String, dynamic>>('older', {});
     await tester.pumpWidget(_screen(const Stream.empty(),
         home: CroixHistoryWidget(
-          watchMember: () => Stream.value('vip'),
+          watchMember: () =>
+              Stream.value((uid: 'vip', expiration: DateTime.utc(2027))),
           loadPage: (uid, after) async {
             calls++;
             if (calls == 1) {
@@ -611,6 +667,8 @@ void main() {
         testWidgets(
             'Archive in $language on ${size.width} with ${system.name} appearance',
             (tester) async {
+          await installVipClock(fetch: (_) async => DateTime.utc(2026))
+              .onSession('vip');
           _viewport(tester, size, system);
           final key = GlobalKey();
           await tester.pumpWidget(_screen(
@@ -619,7 +677,8 @@ void main() {
             captureKey: key,
             scale: size.width == 320 ? 1.4 : 1,
             home: CroixHistoryWidget(
-              watchMember: () => Stream.value('vip'),
+              watchMember: () =>
+                  Stream.value((uid: 'vip', expiration: DateTime.utc(2027))),
               loadPage: (_, __) async => (
                 entries: [
                   (

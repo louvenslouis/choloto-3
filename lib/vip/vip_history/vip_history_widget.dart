@@ -2,6 +2,8 @@ import '/components/vip_membership_medal.dart';
 import '/components/page_header_app_bar.dart';
 import '/components/vip_prediction_header.dart';
 import '/components/vip_audio_bar.dart';
+import '/services/vip_clock.dart';
+import '/vip/vip_access.dart';
 import '/vip/vip_audio.dart';
 import '/auth/firebase_auth/auth_util.dart';
 import '/backend/backend.dart';
@@ -24,14 +26,13 @@ class VipHistoryWidget extends StatefulWidget {
 }
 
 class _VipHistoryWidgetState extends State<VipHistoryWidget> {
-  late Stream<List<PredictionRecord>> _historyStream;
+  late Stream<List<PredictionRecord>> _historyStream = _createHistoryStream();
   DateTime? _selectedDate;
 
   @override
   void initState() {
     super.initState();
     logFirebaseEvent('screen_view', parameters: {'screen_name': 'vipHistory'});
-    _historyStream = _createHistoryStream();
   }
 
   Stream<List<PredictionRecord>> _createHistoryStream() {
@@ -42,6 +43,11 @@ class _VipHistoryWidgetState extends State<VipHistoryWidget> {
   }
 
   Future<void> _reloadHistory() async {
+    final expiration = currentVipProfile?.endSub;
+    if (expiration == null) return;
+    final now = VipClock.instance.now;
+    if (now == null) return VipClock.instance.refresh();
+    if (!expiration.isAfter(now)) return;
     final refreshedStream = _createHistoryStream();
     safeSetState(() => _historyStream = refreshedStream);
 
@@ -50,13 +56,6 @@ class _VipHistoryWidgetState extends State<VipHistoryWidget> {
     } catch (_) {
       // The StreamBuilder renders the localized error state.
     }
-  }
-
-  bool get _hasVipAccess {
-    final subscriptionEnd = currentUserDocument?.endSub;
-    return loggedIn &&
-        subscriptionEnd != null &&
-        subscriptionEnd >= getCurrentTimestamp;
   }
 
   @override
@@ -116,102 +115,109 @@ class _VipHistoryWidgetState extends State<VipHistoryWidget> {
         top: true,
         child: AuthUserStreamWidget(
           builder: (context) {
-            if (loggedIn && currentUserDocument == null) {
-              return const _VipHistoryLoading();
-            }
-
-            if (!_hasVipAccess) {
-              return const _VipHistoryAccessDenied();
-            }
-
-            return StreamBuilder<List<PredictionRecord>>(
-              stream: _historyStream,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return _VipHistoryMessage(
-                    leading: Icon(Icons.cloud_off_rounded,
-                        color: theme.primary, size: 32),
-                    title: FFLocalizations.of(context).getText('viphsterr'),
-                    description:
-                        FFLocalizations.of(context).getText('viphsterd'),
-                    buttonText:
-                        FFLocalizations.of(context).getText('viphstrty'),
-                    buttonIcon: Icons.refresh_rounded,
-                    onPressed: _reloadHistory,
-                  );
-                }
-
-                if (!snapshot.hasData) {
-                  return const _VipHistoryLoading();
-                }
-
-                final predictionsByDate = _groupPredictionsByDate(
-                  snapshot.data!,
-                );
-                final dates = predictionsByDate.keys.toList()
-                  ..sort((first, second) => second.compareTo(first));
-
-                if (dates.isEmpty) {
-                  return _VipHistoryEmptyState(onRefresh: _reloadHistory);
-                }
-
-                final selectedDate = dates.contains(_selectedDate)
-                    ? _selectedDate!
-                    : dates.first;
-                final selectedIndex = dates.indexOf(selectedDate);
-                final selectedPredictions = predictionsByDate[selectedDate]!;
-
-                return Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 760.0),
-                    child: RefreshIndicator(
-                      color: theme.primary,
-                      backgroundColor: theme.secondaryBackground,
-                      onRefresh: _reloadHistory,
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(
-                          theme.designToken.spacing.sm,
-                          theme.designToken.spacing.md,
-                          theme.designToken.spacing.sm,
-                          100.0,
-                        ),
-                        children: [
-                          _VipDateSelector(
-                            selectedDate: selectedDate,
-                            position: selectedIndex + 1,
-                            dateCount: dates.length,
-                            canGoOlder: selectedIndex < dates.length - 1,
-                            canGoNewer: selectedIndex > 0,
-                            onOlder: () => _selectDate(
-                              dates[selectedIndex + 1],
-                            ),
-                            onNewer: () => _selectDate(
-                              dates[selectedIndex - 1],
-                            ),
-                          ),
-                          SizedBox(height: theme.designToken.spacing.md),
-                          ...selectedPredictions.map(
-                            (prediction) => Padding(
-                              padding: EdgeInsets.only(
-                                bottom: theme.designToken.spacing.md,
-                              ),
-                              child: _VipPredictionDisplay(
-                                key: ValueKey(prediction.reference.path),
-                                prediction: prediction,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
+            final owner = currentVipProfile;
+            if (loggedIn && owner == null) return const _VipHistoryLoading();
+            final end = owner?.endSub;
+            if (end == null) return const _VipHistoryAccessDenied();
+            return VipTimeBuilder(
+              key: ValueKey(currentUserUid),
+              expiration: end,
+              unavailableBuilder: (context) => VipClock.instance.failed
+                  ? _error(VipClock.instance.refresh)
+                  : const _VipHistoryLoading(),
+              builder: (context, now) => end.isAfter(now!)
+                  ? _history(context)
+                  : const _VipHistoryAccessDenied(),
             );
           },
         ),
       ),
+    );
+  }
+
+  Widget _error(Future<void> Function() retry) => _VipHistoryMessage(
+        leading: Icon(Icons.cloud_off_rounded,
+            color: FlutterFlowTheme.of(context).primary, size: 32),
+        title: FFLocalizations.of(context).getText('viphsterr'),
+        description: FFLocalizations.of(context).getText('viphsterd'),
+        buttonText: FFLocalizations.of(context).getText('viphstrty'),
+        buttonIcon: Icons.refresh_rounded,
+        onPressed: retry,
+      );
+
+  Widget _history(BuildContext context) {
+    final theme = FlutterFlowTheme.of(context);
+    return StreamBuilder<List<PredictionRecord>>(
+      stream: _historyStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return _error(_reloadHistory);
+
+        if (!snapshot.hasData) {
+          return const _VipHistoryLoading();
+        }
+
+        final predictionsByDate = _groupPredictionsByDate(
+          snapshot.data!,
+        );
+        final dates = predictionsByDate.keys.toList()
+          ..sort((first, second) => second.compareTo(first));
+
+        if (dates.isEmpty) {
+          return _VipHistoryEmptyState(onRefresh: _reloadHistory);
+        }
+
+        final selectedDate =
+            dates.contains(_selectedDate) ? _selectedDate! : dates.first;
+        final selectedIndex = dates.indexOf(selectedDate);
+        final selectedPredictions = predictionsByDate[selectedDate]!;
+
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760.0),
+            child: RefreshIndicator(
+              color: theme.primary,
+              backgroundColor: theme.secondaryBackground,
+              onRefresh: _reloadHistory,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  theme.designToken.spacing.sm,
+                  theme.designToken.spacing.md,
+                  theme.designToken.spacing.sm,
+                  100.0,
+                ),
+                children: [
+                  _VipDateSelector(
+                    selectedDate: selectedDate,
+                    position: selectedIndex + 1,
+                    dateCount: dates.length,
+                    canGoOlder: selectedIndex < dates.length - 1,
+                    canGoNewer: selectedIndex > 0,
+                    onOlder: () => _selectDate(
+                      dates[selectedIndex + 1],
+                    ),
+                    onNewer: () => _selectDate(
+                      dates[selectedIndex - 1],
+                    ),
+                  ),
+                  SizedBox(height: theme.designToken.spacing.md),
+                  ...selectedPredictions.map(
+                    (prediction) => Padding(
+                      padding: EdgeInsets.only(
+                        bottom: theme.designToken.spacing.md,
+                      ),
+                      child: _VipPredictionDisplay(
+                        key: ValueKey(prediction.reference.path),
+                        prediction: prediction,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

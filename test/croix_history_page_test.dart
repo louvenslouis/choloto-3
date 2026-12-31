@@ -8,23 +8,28 @@ import 'support/memory_firestore.dart';
 void main() {
   test('only an active own profile, including a legacy one, opens history',
       () async {
-    final now = DateTime.now();
+    final now = DateTime.utc(2026, 11, 27);
     final active = Timestamp.fromDate(now.add(const Duration(days: 30)));
     final expired =
         Timestamp.fromDate(now.subtract(const Duration(seconds: 1)));
+    String? access(Map<String, dynamic>? profile) {
+      final member = croixHistoryMemberForProfile('vip', profile);
+      return member != null && member.isActiveAt(now) ? member.uid : null;
+    }
+
     for (final profile in [
       null,
       <String, dynamic>{},
       {'uid': 'vip', 'end_sub': expired},
       {'uid': 'other', 'end_sub': active},
     ]) {
-      expect(await croixHistoryMemberForProfile('vip', profile).first, isNull);
+      expect(access(profile), isNull);
     }
     for (final profile in [
       {'uid': 'vip', 'end_sub': active},
       {'end_sub': active},
     ]) {
-      expect(await croixHistoryMemberForProfile('vip', profile).first, 'vip');
+      expect(access(profile), 'vip');
     }
   });
 

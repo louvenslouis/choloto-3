@@ -2461,10 +2461,10 @@ for (const path of [communityPath, 'communityStoryStats/private-test', 'communit
 }
 console.log('Community story private path checks passed.');
 
-for (const path of ['posterShares', 'posterVisits', 'posterLinks']) {
+for (const path of ['posterShares', 'posterVisits', 'posterLinks', 'posterDevices']) {
   const event = `${path}/unknown`;
   for (const token of [undefined, anonymousGuest.token, owner.token, other.token, admin.token]) {
-    const dashboard = token === admin.token && path !== 'posterLinks';
+    const dashboard = token === admin.token && ['posterShares', 'posterVisits'].includes(path);
     expectStatus(await firestoreRequest(path, {token}), dashboard ? 200 : 403, `${path} list`);
     expectStatus(await firestoreRequest(event, {token}), dashboard ? 404 : 403, `${path} get`);
     expectStatus(await firestoreRequest(event, {token, method: 'PATCH', fields: {user_uid: stringValue(owner.uid)}}),

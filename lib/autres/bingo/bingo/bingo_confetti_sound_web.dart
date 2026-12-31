@@ -33,6 +33,16 @@ class BingoConfettiSound {
 
   void playPrepared() {
     if (_closed || _audio.readyState < 3 || _age.isRunning) return;
+    _play();
+  }
+
+  void playFromGesture() {
+    if (_closed || _age.isRunning) return;
+    unawaited(prepare());
+    _play();
+  }
+
+  void _play() {
     _age.start();
     unawaited(_audio.play().toDart.then<void>((_) {}, onError: (Object error) {
       _blocked = !_closed && _audio.error == null;

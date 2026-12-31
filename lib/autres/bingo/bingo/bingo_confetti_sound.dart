@@ -35,6 +35,10 @@ class BingoConfettiSound {
     if (_ready && !_closed) _playback ??= _resume();
   }
 
+  void playFromGesture() {
+    unawaited(prepare().then((_) => playPrepared()));
+  }
+
   Future<void> _resume() async {
     try {
       await _player.resume();

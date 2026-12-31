@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '/components/cross_widget.dart';
+import '/services/vip_clock.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
 import 'croix_history_service.dart';
@@ -18,7 +19,7 @@ class CroixHistoryWidget extends StatefulWidget {
   static const routeName = 'croixHistory';
   static const routePath = '/croix/historique';
 
-  final Stream<String?> Function() watchMember;
+  final Stream<CroixHistoryMember?> Function() watchMember;
   final Future<CroixHistoryPage> Function(String, CroixHistoryCursor?) loadPage;
 
   @override
@@ -26,7 +27,7 @@ class CroixHistoryWidget extends StatefulWidget {
 }
 
 class _CroixHistoryWidgetState extends State<CroixHistoryWidget> {
-  late Stream<String?> _member = widget.watchMember();
+  late Stream<CroixHistoryMember?> _member = widget.watchMember();
   int _attempt = 0;
 
   @override
@@ -40,7 +41,7 @@ class _CroixHistoryWidgetState extends State<CroixHistoryWidget> {
           context.goNamed(CroixWidget.routeName);
         }
       },
-      body: StreamBuilder<String?>(
+      body: StreamBuilder<CroixHistoryMember?>(
         key: ValueKey(_attempt),
         stream: _member,
         builder: (context, snapshot) {
@@ -55,10 +56,20 @@ class _CroixHistoryWidgetState extends State<CroixHistoryWidget> {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
-          final uid = snapshot.data;
-          if (uid == null) return const _HistoryStatus(message: 'viphstacc');
-          return _HistoryList(
-              key: ValueKey(uid), uid: uid, load: widget.loadPage);
+          final member = snapshot.data;
+          const denied = _HistoryStatus(message: 'viphstacc');
+          if (member == null) return denied;
+          return VipTimeBuilder(
+            key: ValueKey(member.uid),
+            expiration: member.expiration,
+            unavailableBuilder: (context) => VipClock.instance.failed
+                ? _HistoryStatus(
+                    message: 'viphsterr', retry: VipClock.instance.refresh)
+                : const Center(child: CircularProgressIndicator()),
+            builder: (context, now) => member.isActiveAt(now)
+                ? _HistoryList(member: member, load: widget.loadPage)
+                : denied,
+          );
         },
       ),
     );
@@ -66,9 +77,9 @@ class _CroixHistoryWidgetState extends State<CroixHistoryWidget> {
 }
 
 class _HistoryList extends StatefulWidget {
-  const _HistoryList({super.key, required this.uid, required this.load});
+  const _HistoryList({required this.member, required this.load});
 
-  final String uid;
+  final CroixHistoryMember member;
   final Future<CroixHistoryPage> Function(String, CroixHistoryCursor?) load;
 
   @override
@@ -89,13 +100,14 @@ class _HistoryListState extends State<_HistoryList> {
   }
 
   Future<void> _next() async {
-    if (_loading) return;
+    final now = VipClock.instance.now;
+    if (_loading || !widget.member.isActiveAt(now)) return;
     setState(() {
       _loading = true;
       _failed = false;
     });
     try {
-      final page = await widget.load(widget.uid, _cursor);
+      final page = await widget.load(widget.member.uid, _cursor);
       if (!mounted) return;
       final ids = _entries.map((entry) => entry.id).toSet();
       _entries.addAll(page.entries.where((entry) => ids.add(entry.id)));

@@ -58,6 +58,12 @@ class BingoScreenConfetti extends StatefulWidget {
     context.findAncestorStateOfType<_BingoScreenConfettiState>()?.replay();
   }
 
+  static void setSound(BuildContext context, bool enabled) {
+    context
+        .findAncestorStateOfType<_BingoScreenConfettiState>()
+        ?._setSound(enabled);
+  }
+
   @override
   State<BingoScreenConfetti> createState() => _BingoScreenConfettiState();
 }
@@ -80,12 +86,10 @@ class _BingoScreenConfettiState extends State<BingoScreenConfetti>
 
   void _resetBurst() {
     _audioDeadline?.cancel();
-    final previous = _sound;
-    if (previous != null) unawaited(previous.dispose());
+    _stopSound();
     _burst++;
     _showBurst = false;
     _animation.reset();
-    _sound = null;
     if (_enabled) {
       _cardReady = BingoScreenConfetti._preloadCard(context);
       if (InterfaceSounds.enabledOf(context)) {
@@ -118,11 +122,22 @@ class _BingoScreenConfettiState extends State<BingoScreenConfetti>
   @override
   void dispose() {
     _audioDeadline?.cancel();
+    _stopSound();
+    _animation.dispose();
+    super.dispose();
+  }
+
+  void _stopSound() {
     final sound = _sound;
     _sound = null;
     if (sound != null) unawaited(sound.dispose());
-    _animation.dispose();
-    super.dispose();
+  }
+
+  void _setSound(bool enabled) {
+    _stopSound();
+    if (!enabled || !_visible) return;
+    final sound = _sound = BingoScreenConfetti._takeSound();
+    sound.playFromGesture();
   }
 
   void replay() {

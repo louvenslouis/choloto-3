@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/vip_clock_fixture.dart';
+
 const _locales = [Locale('fr'), Locale('en'), Locale('cr')];
 
 Widget _app({
@@ -41,7 +43,6 @@ Widget _app({
               subscriptionEnd: subscriptionEnd,
               loading: loading,
               loadFailed: loadFailed,
-              now: DateTime.utc(2026, 8, 30, 12),
               onRenew: onRenew ?? () {},
             ),
           ),
@@ -113,6 +114,11 @@ List<SubscriptionTransaction> _transactions() => [
     ];
 
 void main() {
+  setUp(() async {
+    await installVipClock(fetch: (_) async => DateTime.utc(2026, 8, 30, 12))
+        .onSession('member');
+  });
+
   test('transaction projection tolerates missing and future fields', () {
     final transaction = SubscriptionTransaction.fromMap(
       id: 'future-record',

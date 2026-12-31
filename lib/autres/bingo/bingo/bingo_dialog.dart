@@ -5,6 +5,7 @@ import '/backend/backend.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/stories/story_comment_button.dart';
+import '/stories/story_sound_button.dart';
 import '/stories/story_viewer_shell.dart';
 import '/settings/authentification/authentification_widget.dart';
 import 'package:flutter/material.dart';
@@ -140,6 +141,8 @@ class BingoStatusFrame extends StatelessWidget {
     final viewer = StoryViewerShell(
       frameKey: const ValueKey('bingo-status-frame'),
       keyPrefix: 'bingo',
+      soundButton:
+          const StorySoundButton(onChanged: BingoScreenConfetti.setSound),
       background: BingoStoryBackdrop(progress: progressAnimation),
       title: localized('bingo_story_label', 'Bingo'),
       headerDetailColor: theme.designToken.home.mutedText,

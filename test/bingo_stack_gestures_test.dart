@@ -38,6 +38,7 @@ import 'package:lottie/lottie.dart';
 // ignore: implementation_imports
 import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
 import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
 import 'package:choloto/services/poster_tracking.dart';
@@ -732,6 +733,48 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('muting Bingo keeps the ticket and progress and persists',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    FFAppState.reset();
+    addTearDown(FFAppState.reset);
+    await FFAppState().initializePersistedState();
+    await _openShareStory(tester, ['27', '107'], size: const Size(320, 568));
+    final sound = find.byKey(const ValueKey('story-sound-toggle'));
+    final close = find.byKey(const ValueKey('bingo-story-close-button'));
+    expect(tester.getCenter(sound).dy, tester.getCenter(close).dy);
+    expect(tester.getRect(sound).right,
+        lessThanOrEqualTo(tester.getRect(close).left));
+    expect(find.byTooltip('Couper le son'), findsOneWidget);
+    final progress = _lightClock(tester);
+    final before = progress.value;
+    await tester.tap(sound);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byTooltip('Activer le son'), findsOneWidget);
+    expect(find.byIcon(Icons.volume_off_rounded), findsOneWidget);
+    expect(_lightClock(tester), same(progress));
+    expect(progress.value, greaterThan(before));
+    expect(
+        tester
+            .widget<BingoStatusFrame>(find.byType(BingoStatusFrame))
+            .currentStoryIndex,
+        0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(
+        tester
+            .widget<BingoStatusFrame>(find.byType(BingoStatusFrame))
+            .currentStoryIndex,
+        1);
+    expect(find.byIcon(Icons.volume_off_rounded), findsOneWidget);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    FFAppState.reset();
+    await FFAppState().initializePersistedState();
+    expect(FFAppState().devicePreferences.soundEffects, isFalse);
+  });
+
   testWidgets('the mixed reader offers sharing on its Bingo page',
       (tester) async {
     FFAppState.reset();
@@ -757,6 +800,9 @@ void main() {
     final share = find.byKey(const ValueKey('bingo-story-share')).hitTestable();
     final effect = find.byKey(const ValueKey('bingo-screen-confetti'));
     expect(find.text('Actualité'), findsOneWidget);
+    final sound =
+        find.byKey(const ValueKey('story-sound-toggle')).hitTestable();
+    expect(sound, findsNothing);
     expect(effect, findsNothing);
     expect(share, findsNothing);
     await tester.fling(find.byType(PageView), const Offset(-520, 0), 1100);
@@ -765,6 +811,7 @@ void main() {
     await tester.pump();
     final page = tester.widget<PageView>(find.byType(PageView)).controller!;
     expect(page.page, closeTo(1, .01));
+    expect(sound, findsOneWidget);
     expect(find.byKey(const ValueKey('bingo-story-share')), findsOneWidget);
     expect(share, findsOneWidget);
     expect(find.text('00X96', findRichText: true), findsWidgets);
@@ -796,6 +843,7 @@ void main() {
       await tester.pump();
     }
     expect(share, findsNothing);
+    expect(sound, findsNothing);
     expect(find.text('Actualité'), findsOneWidget);
     expect(_lights, findsNothing);
     expect(effect, findsNothing);
@@ -1297,6 +1345,19 @@ void main() {
           final button = find.byKey(const ValueKey('bingo-story-share'));
           final frame =
               tester.getRect(find.byKey(const ValueKey('bingo-status-frame')));
+          final sound = find.byKey(const ValueKey('story-sound-toggle'));
+          expect(sound.hitTestable(), findsOneWidget);
+          expect(
+              find.byTooltip({
+                'fr': 'Couper le son',
+                'en': 'Mute',
+                'cr': 'Koupe son an',
+              }[language]!),
+              findsOneWidget);
+          expect(
+              tester.getRect(sound).overlaps(tester
+                  .getRect(find.byKey(const ValueKey('bingo-story-header')))),
+              isFalse);
           expect(tester.getRect(find.byType(BingoStoryBackdrop)), frame);
           // Measure the actual animation. Its IgnorePointer can fill the
           // viewport even if the artwork is clipped to a short strip.

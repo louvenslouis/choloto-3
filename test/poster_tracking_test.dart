@@ -10,12 +10,14 @@ void main() {
   late DateTime now;
   String? member;
   final events = <Map<String, String>>[];
+  final devices = <Map<String, String>>[];
 
   PosterTracking client() => PosterTracking(
       now: () => now,
       member: () => member,
       send: (event, account) async {
-        events.add({...event, if (account != null) 'account': account});
+        final destination = event['action'] == 'device' ? devices : events;
+        destination.add({...event, if (account != null) 'account': account});
       });
 
   setUp(() {
@@ -23,6 +25,47 @@ void main() {
     now = DateTime.utc(2026, 12, 20);
     member = null;
     events.clear();
+    devices.clear();
+  });
+
+  test('a member registers the installation without a link, once per account',
+      () async {
+    final tracker = client();
+    await tracker.onAuthChanged();
+    expect(devices, isEmpty);
+    member = 'first';
+    await tracker.onAuthChanged();
+    await client().onAuthChanged();
+    member = null;
+    await tracker.onAuthChanged();
+    expect(devices.single['account'], 'first');
+    member = 'second';
+    await tracker.onAuthChanged();
+    expect(devices.last['account'], 'second');
+    expect(devices.last['visitorId'], devices.first['visitorId']);
+    expect(
+        devices.last.keys, unorderedEquals(['action', 'visitorId', 'account']));
+    expect(events, isEmpty);
+  });
+
+  test('a failed device registration cannot interrupt a claim or prevent retry',
+      () async {
+    final tracker = client();
+    await tracker.onRoute(bingo);
+    member = 'reader';
+    final offline = PosterTracking(
+      now: () => now,
+      member: () => member,
+      send: (event, account) async {
+        if (event['action'] == 'device') throw StateError('offline');
+        events.add(event);
+      },
+    );
+    await offline.onAuthChanged();
+    expect(events.last['action'], 'claim');
+    await tracker.onAuthChanged();
+    expect(devices.single['account'], 'reader');
+    expect(devices.single['visitorId'], events.first['visitorId']);
   });
 
   test(

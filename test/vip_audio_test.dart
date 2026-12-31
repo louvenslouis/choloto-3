@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'support_chat_view_test.dart' show localizedApp;
+import 'support/vip_clock_fixture.dart';
 
 class _Player extends Fake implements AudioPlayer {
   final positions = StreamController<Duration>.broadcast();
@@ -148,6 +149,50 @@ void main() {
     pending.complete(_clip);
     await work;
     expect(player.plays, 0);
+  });
+
+  testWidgets('server expiry stops playback and discards the prepared clip',
+      (tester) async {
+    final server = DateTime.utc(2050);
+    var ticks = Duration.zero;
+    final recheck = Completer<DateTime>();
+    final clock = installVipClock(
+        fetch: (_) =>
+            ticks == Duration.zero ? Future.value(server) : recheck.future,
+        elapsed: () => ticks);
+    final player = _Player();
+    var reads = 0;
+    final control = VipAudioController(
+        info: _info,
+        expires: server.add(const Duration(seconds: 12)),
+        playerFactory: () => player,
+        load: () async {
+          reads++;
+          return _clip;
+        });
+    await control.toggle();
+    expect(reads, 0);
+    await clock.onSession('member');
+    await control.toggle();
+    expect(control.playing, isTrue);
+    ticks = const Duration(seconds: 1);
+    final pending = clock.refresh();
+    await tester.pump();
+    expect(control.playing, isFalse);
+    recheck.complete(server.add(ticks));
+    await pending;
+    await tester.pump();
+    await control.toggle();
+    expect(control.playing, isTrue);
+    expect(reads, 1);
+    ticks = const Duration(seconds: 12);
+    await tester.pump(ticks);
+    expect(control.expired, isTrue);
+    expect(control.playing, isFalse);
+    expect(player.disposals, 1);
+    await control.toggle();
+    expect(reads, 1);
+    control.dispose();
   });
 
   test('a blocked first play retries on tap without a second download',

@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
+import '/app_state.dart';
 import '/components/voice_wave.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/internationalization.dart';
@@ -13,7 +16,7 @@ import '/support/support_text.dart';
 import 'community_story_service.dart';
 
 /// Key by post (or draft) so changing stories releases the current player.
-/// Only the visible picture is fetched. Voice files wait for a tap.
+/// Only the visible story can load a picture or start a voice message.
 class CommunityStoryMedia extends StatefulWidget {
   const CommunityStoryMedia({
     super.key,
@@ -21,8 +24,10 @@ class CommunityStoryMedia extends StatefulWidget {
     required this.load,
     this.maxImageHeight = double.infinity,
     this.reader = false,
+    this.playerFactory,
     this.onArtworkReady,
-    this.holdVoice = false,
+    this.voiceHeld,
+    this.onPlayPointerDown,
     this.onVoiceProgress,
     this.durationMs,
   });
@@ -32,10 +37,12 @@ class CommunityStoryMedia extends StatefulWidget {
   final double maxImageHeight;
   final int? durationMs;
   final ValueChanged<Widget>? onArtworkReady;
-  final bool holdVoice;
+  final ValueListenable<bool>? voiceHeld;
+  final ValueChanged<PointerDownEvent>? onPlayPointerDown;
   final ValueChanged<double>? onVoiceProgress;
 
   final bool reader;
+  final AudioPlayer Function()? playerFactory;
 
   @override
   State<CommunityStoryMedia> createState() => _CommunityStoryMediaState();
@@ -45,7 +52,7 @@ class _CommunityStoryMediaState extends State<CommunityStoryMedia> {
   MemoryImage? _image;
   bool _failed = false;
   bool _decoded = false;
-  // An idle motif until the listener requests the actual WAV.
+  // An idle motif until the WAV is available.
   List<int> _peaks = const [
     30,
     62,
@@ -127,27 +134,37 @@ class _CommunityStoryMediaState extends State<CommunityStoryMedia> {
     final tokens = theme.designToken;
     final reader = widget.reader;
     if (widget.type == CommunityMedia.voice) {
-      final player = SupportAudioPlayer(
-        highlightPlay: true,
-        durationMs: widget.durationMs,
-        load: _loadAudio,
-        held: widget.holdVoice,
-        onProgress: widget.onVoiceProgress,
-        progressBuilder: !reader
-            ? null
-            : (progress) => SizedBox(
-                width: double.infinity,
-                height: tokens.spacing.xl,
-                child: CustomPaint(
-                    painter: VoiceWave(_peaks, progress, theme.primary,
-                        tokens.home.mutedText))),
-      );
-      if (reader) return player;
+      SupportAudioPlayer player({bool muted = false}) => SupportAudioPlayer(
+            highlightPlay: true,
+            autoplay: reader,
+            playerFactory: widget.playerFactory,
+            muted: muted,
+            durationMs: widget.durationMs,
+            load: _loadAudio,
+            playbackHeld: widget.voiceHeld,
+            onPlayPointerDown: widget.onPlayPointerDown,
+            onProgress: widget.onVoiceProgress,
+            progressBuilder: !reader
+                ? null
+                : (progress) => SizedBox(
+                    width: double.infinity,
+                    height: tokens.spacing.xl,
+                    child: CustomPaint(
+                        painter: VoiceWave(_peaks, progress, theme.primary,
+                            tokens.home.mutedText))),
+          );
+      if (reader) {
+        final device = FFAppState().devicePreferences;
+        return ListenableBuilder(
+          listenable: device,
+          builder: (_, __) => player(muted: !device.soundEffects),
+        );
+      }
       return Center(
           child: Container(
         decoration: tokens.home.panel,
         padding: EdgeInsets.all(tokens.spacing.sm),
-        child: player,
+        child: player(),
       ));
     }
     if (_failed) return Center(child: _retry());

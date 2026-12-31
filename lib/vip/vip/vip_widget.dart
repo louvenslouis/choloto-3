@@ -16,6 +16,8 @@ import '/components/vip_prediction_panel.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart' show ProfilWidget, VipHistoryWidget;
+import '/services/vip_clock.dart';
+import '/vip/vip_access.dart';
 import '/settings/devenir_v_i_p/devenir_v_i_p_widget.dart';
 import '/settings/upgrade/subscription_transaction.dart';
 import 'vip_model.dart';
@@ -59,20 +61,14 @@ class _VipWidgetState extends State<VipWidget> {
     super.dispose();
   }
 
-  UserRecord? get _ownProfile {
-    final user = currentUserDocument;
-    return loggedIn && user != null && user.reference.id == currentUserUid
-        ? user
-        : null;
-  }
-
-  void _ensureTransactionMembershipStream() {
-    final shouldWatch = shouldWatchSubscriptionTransactions(
-      loggedIn: loggedIn,
-      userUid: currentUserUid,
-      profileEnd: _ownProfile?.endSub,
-      now: getCurrentTimestamp,
-    );
+  void _ensureTransactionMembershipStream(DateTime? now) {
+    final shouldWatch = now != null &&
+        shouldWatchSubscriptionTransactions(
+          loggedIn: loggedIn,
+          userUid: currentUserUid,
+          profileEnd: currentVipProfile?.endSub,
+          now: now,
+        );
     if (!shouldWatch) {
       if (_transactionMembershipSubscription != null) {
         unawaited(_transactionMembershipSubscription?.cancel());
@@ -87,19 +83,22 @@ class _VipWidgetState extends State<VipWidget> {
       return;
     }
 
-    _transactionsUserUid = currentUserUid;
+    final uid = currentUserUid;
+    _transactionsUserUid = uid;
     _latestRecordedSubscriptionEnd = null;
     _latestTransactionIsCancellation = false;
     _transactionMembershipSubscription?.cancel();
     _transactionMembershipSubscription =
-        _transactionsRepository.watchForUser(currentUserUid).listen(
+        _transactionsRepository.watchForUser(uid).listen(
       (transactions) {
+        if (!mounted || _transactionsUserUid != uid || currentUserUid != uid) {
+          return;
+        }
         final latestEnd = latestRecordedSubscriptionEnd(transactions);
         final latestIsCancellation =
             latestSubscriptionTransactionIsCancellation(transactions);
-        if (!mounted || latestEnd == _latestRecordedSubscriptionEnd) {
-          if (mounted &&
-              latestIsCancellation != _latestTransactionIsCancellation) {
+        if (latestEnd == _latestRecordedSubscriptionEnd) {
+          if (latestIsCancellation != _latestTransactionIsCancellation) {
             safeSetState(
               () => _latestTransactionIsCancellation = latestIsCancellation,
             );
@@ -124,33 +123,52 @@ class _VipWidgetState extends State<VipWidget> {
     await showTipSheet(context);
   }
 
-  Widget _membershipContent(BuildContext context) {
-    // The profile and its transaction fallback may arrive in either order.
-    _ensureTransactionMembershipStream();
-    if (loggedIn && _ownProfile == null) {
-      return const _VipStatus();
-    }
-    final end = effectiveSubscriptionEnd(
-      profileEnd: _ownProfile?.endSub,
-      latestRecordedEnd: _latestRecordedSubscriptionEnd,
-      latestTransactionIsCancellation: _latestTransactionIsCancellation,
-    );
-    if (!loggedIn ||
-        !hasActiveVipSubscription(expiration: end, now: getCurrentTimestamp)) {
-      return wrapWithModel(
+  Widget _offer() => wrapWithModel(
         model: _model.devenirVIPModel,
         updateCallback: () => safeSetState(() {}),
         child: const DevenirVIPWidget(),
       );
+
+  DateTime? get _effectiveEnd => effectiveSubscriptionEnd(
+        profileEnd: currentVipProfile?.endSub,
+        latestRecordedEnd: _latestRecordedSubscriptionEnd,
+        latestTransactionIsCancellation: _latestTransactionIsCancellation,
+      );
+
+  Widget _membershipContent() {
+    final profile = currentVipProfile;
+    if (_transactionsUserUid != currentUserUid || profile?.endSub == null) {
+      _ensureTransactionMembershipStream(null);
     }
-    return _LatestPrediction(key: ValueKey(currentUserUid), expires: end!);
+    if (!loggedIn) return _offer();
+    if (profile == null) return const _VipStatus();
+    if (profile.endSub == null) return _offer();
+
+    return VipTimeBuilder(
+      key: ValueKey(currentUserUid),
+      expiration: _effectiveEnd ?? profile.endSub,
+      unavailableBuilder: (context) => VipClock.instance.failed
+          ? _VipStatus(
+              message: FFLocalizations.of(context).getText('viphsterd'),
+              onRetry: VipClock.instance.refresh)
+          : const _VipStatus(),
+      builder: (context, now) {
+        // Only an active profile needs the existing renewal/cancellation stream.
+        _ensureTransactionMembershipStream(now);
+        final end = _effectiveEnd;
+        if (!hasActiveVipSubscription(expiration: end, now: now!)) {
+          return _offer();
+        }
+        return _LatestPrediction(key: ValueKey(currentUserUid), expires: end!);
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final bingo = context.watch<FFAppState>().bingo;
     return AuthUserStreamWidget(builder: (context) {
-      final profile = _ownProfile;
+      final profile = currentVipProfile;
       final signedIn = loggedIn;
       final profileName = profile?.displayName.trim() ?? '';
       final profilePhoto = profile?.photoUrl.trim() ?? '';
@@ -200,7 +218,7 @@ class _VipWidgetState extends State<VipWidget> {
                 child: const BingoCardVIPWidget(),
               )
             : null,
-        content: _membershipContent(context),
+        content: _membershipContent(),
       );
     });
   }

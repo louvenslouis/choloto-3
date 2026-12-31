@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '/backend/schema/prediction_record.dart';
+import '/services/vip_clock.dart';
 
 /// Only this small descriptor travels with the latest prediction and history.
 class VipAudioInfo {
@@ -123,21 +124,18 @@ class VipAudioController extends ChangeNotifier {
       required this.load,
       this.expires,
       this.playerFactory}) {
-    if (expires != null) _watchExpiry();
-  }
-
-  void _watchExpiry() {
-    final remaining = expires!.difference(DateTime.now());
-    // Browser timers cannot represent long subscriptions in one timeout.
-    if (remaining > const Duration(days: 1)) {
-      _expiry = Timer(const Duration(days: 1), _watchExpiry);
-      return;
+    if (expires != null) {
+      _expiry = VipClock.instance.watch(expires).listen((now) {
+        if (_disposed) return;
+        if (expired) {
+          pause();
+          // A recheck suspends playback. Keep an already prepared clip until
+          // expiry is confirmed, without downloading its descriptor again.
+          if (now != null) _release();
+        }
+        notifyListeners();
+      });
     }
-    _expiry = Timer(remaining, () {
-      pause();
-      _release();
-      notifyListeners();
-    });
   }
 
   final VipAudioInfo info;
@@ -147,14 +145,17 @@ class VipAudioController extends ChangeNotifier {
   final section = ValueNotifier<String?>(null);
   static VipAudioController? _active;
   final _subscriptions = <StreamSubscription<dynamic>>[];
-  Timer? _expiry;
+  StreamSubscription<DateTime?>? _expiry;
   AudioPlayer? _player;
   VipAudioClip? _clip;
   bool playing = false, loading = false, error = false;
   int positionMs = 0;
   int _generation = 0;
   bool _disposed = false;
-  bool get expired => expires != null && !expires!.isAfter(DateTime.now());
+  bool get expired {
+    final now = VipClock.instance.now;
+    return expires != null && (now == null || !expires!.isAfter(now));
+  }
 
   void _emit() {
     if (_disposed) return;
@@ -280,7 +281,7 @@ class VipAudioController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     if (_active == this) _active = null;
-    _expiry?.cancel();
+    unawaited(_expiry?.cancel());
     _release();
     section.dispose();
     super.dispose();

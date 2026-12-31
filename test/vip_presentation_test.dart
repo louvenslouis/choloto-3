@@ -21,6 +21,7 @@ import 'package:choloto/components/vip_casino_card.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:choloto/vip/vip/vip_widget.dart';
+import 'package:choloto/vip/vip_access.dart';
 import 'package:choloto/vip/vip_history/vip_history_widget.dart';
 import 'package:choloto/vip/universal_v_i_p/universal_v_i_p_widget.dart';
 import 'package:choloto/vip/v_i_pboloto/v_i_pboloto_widget.dart';
@@ -45,6 +46,7 @@ import 'package:provider/provider.dart';
 import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
 
 import 'support/memory_firestore.dart';
+import 'support/vip_clock_fixture.dart';
 
 const exportDirectory = String.fromEnvironment('VIP_VISUAL_DIR');
 const interFont = String.fromEnvironment('VIP_INTER_FONT');
@@ -1794,6 +1796,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('only the signed-in owner can reuse an old or current VIP profile', () {
+    addTearDown(() {
+      currentUser = null;
+      currentUserDocument = null;
+    });
+    final fields = {'end_sub': DateTime.utc(2050)};
+    final ref = MemoryReference('user/vip-local-member');
+    currentUser = null;
+    currentUserDocument = UserRecord.getDocumentFromData(fields, ref);
+    expect(currentVipProfile, isNull);
+    currentUser = _Member();
+    expect(currentVipProfile, currentUserDocument);
+    currentUserDocument = UserRecord.getDocumentFromData(
+        {...fields, 'uid': 'vip-local-member'}, ref);
+    expect(currentVipProfile, currentUserDocument);
+    currentUserDocument =
+        UserRecord.getDocumentFromData({...fields, 'uid': 'someone-else'}, ref);
+    expect(currentVipProfile, isNull);
+    currentUserDocument = UserRecord.getDocumentFromData(
+        fields, MemoryReference('user/someone-else'));
+    expect(currentVipProfile, isNull);
+    currentUserDocument = null;
+    expect(currentVipProfile, isNull);
+  });
+
   testWidgets(
       'member waits for the profile, sees an empty feed and retries an interrupted feed',
       (tester) async {
@@ -1838,8 +1865,17 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(subscriptions, isEmpty);
 
-    final now = DateTime.now();
-    final expiry = now.add(const Duration(days: 30));
+    final now = DateTime.utc(2050, 1, 10);
+    var elapsed = Duration.zero;
+    var calls = 0;
+    final refresh = Completer<DateTime>();
+    final clock = installVipClock(
+        fetch: (_) async {
+          if (++calls == 1) return now;
+          return refresh.future;
+        },
+        elapsed: () => elapsed);
+    final expiry = now.add(const Duration(minutes: 2));
     currentUserDocument = UserRecord.getDocumentFromData({
       'end_sub': expiry,
       'member_time': 1,
@@ -1850,8 +1886,12 @@ void main() {
     await tester.pumpWidget(_app(const VipWidget()));
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    // The active profile can read its renewal history, badge and prediction.
-    expect(listeners.length, greaterThanOrEqualTo(2));
+    // Only the existing badge receipts can listen before the first time sample.
+    expect(listeners, hasLength(1));
+    await clock.onSession('vip-local-member');
+    await tester.pump();
+    await tester.pump();
+    expect(listeners, hasLength(3));
     expect(find.text('Member Intake'), findsOneWidget);
     expect(find.text('Compte VIP'), findsNothing);
     expect(find.text('Nouveau Membre'), findsNothing);
@@ -1956,6 +1996,17 @@ void main() {
           [false, false],
         ]));
     expect(find.text('047'), findsOneWidget);
+    final beforeSync = subscriptions.toList();
+    final pending = clock.refresh();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('047'), findsNothing);
+    refresh.complete(now);
+    await pending;
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('047'), findsOneWidget);
+    expect(subscriptions, beforeSync);
     expect(retry, findsNothing);
     expect(find.byType(VipAudioBar), findsNothing);
     final voiceEvent = codec.encodeSuccessEnvelope([
@@ -2000,7 +2051,18 @@ void main() {
     expect(reads.single.source, Source.server);
     expect(find.text('Réessayer'), findsOneWidget);
     expect(find.text('047'), findsOneWidget);
+    elapsed = const Duration(minutes: 2);
+    await tester.pump(elapsed);
+    await tester.pump();
+    expect(find.text('047'), findsNothing);
+    expect(find.byType(VipAudioBar), findsNothing);
+    expect(find.byKey(const ValueKey('become-vip-button')), findsOneWidget);
+    expect(subscriptions, beforeSync);
     await tester.pumpWidget(const SizedBox.shrink());
+    // A renewed legacy profile opens history; the server clock alone closes it.
+    currentUserDocument = UserRecord.getDocumentFromData({
+      'end_sub': expiry.add(const Duration(seconds: 30)),
+    }, MemoryReference('user/vip-local-member'));
     final beforeHistory = subscriptions.toSet();
     await tester.pumpWidget(_app(const VipHistoryWidget()));
     await tester.pump();
@@ -2015,6 +2077,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 20));
     expect(reads, hasLength(2));
     expect(reads.last.path, reads.first.path);
+    elapsed += const Duration(seconds: 30);
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pump();
+    expect(find.byType(VipAudioBar), findsNothing);
+    expect(find.text('Accès VIP requis'), findsOneWidget);
+    final total = subscriptions.length;
+    await tester.tap(find.byIcon(Icons.refresh_rounded).first);
+    await tester.pump();
+    expect(subscriptions, hasLength(total));
+    expect(calls, 2);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 20));
     expect(tester.takeException(), isNull);

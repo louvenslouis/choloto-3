@@ -19,18 +19,24 @@ seul ne contient aucun identifiant de suivi.
 
 ## Mesures
 
-- **Partages lancés** compte les demandes de partage, y compris si la feuille
-  est refermée. Chaque tentative dispose d’un identifiant interne pour éviter
-  les doublons réseau. Cet identifiant ne figure jamais dans l’URL.
-- **Par personne** regroupe les résultats des quatre sources par compte
-  expéditeur et classe les membres selon les nouveaux abonnements. Les
-  invités sont regroupés et les auteurs inconnus restent distincts des invités.
-  **Détail par lien** rassemble les partages d’une même publication et du
-  même ticket par une même personne.
-- **Clics** compte les ouvertures du lien dans Flutter. Les aperçus qui ne
-  lancent pas l’application ne sont pas comptés. Une réouverture immédiate du
-  même lien sur la même installation est regroupée pendant 30 secondes.
-  L’auteur est exclu si son installation ou son compte est reconnu.
+- **Partages uniques** retient une seule tentative par auteur, source,
+  publication et ticket sur la période. Les anciens liens sans identifiant de
+  publication restent distincts par UUID. Un partage lancé ne prouve pas sa
+  livraison au destinataire.
+- **Clics uniques** compte une fois chaque compte par contenu de l’auteur,
+  même sur plusieurs installations. Un appareil partagé compte au plus un
+  clic par contenu. Une installation sans compte identifié
+  compte une fois. Dès qu’un compte est associé à sa visite du même contenu,
+  l’installation ne compte plus comme visiteur invité supplémentaire.
+- **Chiffres bruts** affiche les tentatives et les ouvertures enregistrées,
+  sans modifier le classement. Le client regroupe les réouvertures immédiates
+  du même lien pendant 30 secondes. Les répétitions réseau d’un même événement
+  et les clics de l’auteur reconnus restent exclus dans les deux vues.
+- **Par personne** classe les auteurs membres par nouveaux abonnements,
+  puis renouvellements, puis comptes distincts sur les quatre sources réunies.
+  Une égalité sur les trois critères donne le même rang. Les clics, les
+  tentatives et les visites sans compte ne départagent personne. Les auteurs
+  sans compte attiré, les invités et les auteurs inconnus restent sans rang.
 - **Visiteurs uniques** déduplique les installations ou profils de navigateur
   par identifiant local aléatoire. **Comptes** déduplique les membres identifiés.
   Chaque total est calculé indépendamment des lignes par source.
@@ -59,6 +65,23 @@ administrateurs peuvent lire les deux collections. Les clients ne peuvent
 pas y écrire directement. Les événements d’ouverture restent des mesures de
 fréquentation, sans valeur de preuve de paiement.
 
+L’action `device` associe une installation au compte de la session Firebase
+lors de sa connexion ou de sa restauration. La fonction reconnaît aussi les
+installations qui partagent ou ouvrent des liens avec une session membre.
+Le registre privé `posterDevices` contient uniquement une empreinte du couple
+compte et installation et la date de création. Les règles existantes en
+interdisent l’accès direct à tous les clients. Une ouverture depuis une
+installation connue de l’auteur est exclue même après déconnexion ou
+changement de compte. Une visite invitée rattachée ensuite à son propre
+auteur est marquée `self`. Le tableau de bord écarte aussi les répétitions
+du même appareil pour cet auteur sur la période observée.
+
+Un navigateur réinitialisé ou un appareil jamais associé reste inconnu
+jusqu’à sa première association. À l’inverse, un appareil partagé par
+plusieurs personnes peut exclure des clics légitimes sur les liens de son
+propriétaire. Le calcul des chiffres uniques utilise les événements existants
+sans réécriture de l’historique. Aucun lien ancien ne change de destination.
+
 Le partage et la navigation restent utilisables en cas d’échec réseau.
 Une inscription du lien ou une visite qui ne parvient pas au serveur peut
 manquer dans les chiffres. Les anciennes versions ignorent `ref`. La collecte
@@ -75,5 +98,5 @@ firebase emulators:exec --only firestore,auth,functions --project demo-choloto "
 
 Dans le dashboard, les tests `src/services/posterStats.test.ts` et
 `e2e/poster.spec.ts` couvrent l’attribution et la présentation avec des
-données fictives. Pour une publication autorisée, rendre les règles et la
-fonction disponibles avant les clients Flutter et le dashboard.
+données fictives. Pour activer cette mise à jour, publier `posterTracking`
+avant les clients Flutter et le dashboard. Les règles restent inchangées.

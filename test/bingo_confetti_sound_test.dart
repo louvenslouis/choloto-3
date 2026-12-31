@@ -58,6 +58,33 @@ void main() {
     expect(player.closed, isTrue);
   });
 
+  test('unmuting plays immediately once ready and muting releases the player',
+      () async {
+    final player = _Player();
+    final sound = BingoConfettiSound(player: player);
+    sound.playFromGesture();
+    await player.loading.future;
+    expect(player.starts, 0);
+    player.prepared.complete();
+    await player.played.future;
+    sound.playPrepared();
+    expect(player.starts, 1);
+    await sound.dispose();
+    expect(player.closed, isTrue);
+  });
+
+  test('muting while the fanfare loads cancels an explicit unmute', () async {
+    final player = _Player();
+    final sound = BingoConfettiSound(player: player);
+    sound.playFromGesture();
+    await player.loading.future;
+    final closed = sound.dispose();
+    player.prepared.complete();
+    await closed;
+    expect(player.starts, 0);
+    expect(player.closed, isTrue);
+  });
+
   test('leaving the story during preparation cancels the cue', () async {
     final player = _Player();
     final sound = BingoConfettiSound(player: player);

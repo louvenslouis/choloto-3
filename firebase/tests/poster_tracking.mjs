@@ -30,7 +30,9 @@ try {
   assert.equal(stored.source, 'bingo');
   assert.notEqual(stored.author_hash, link.visitorId);
   await track({...click, visitorId: link.visitorId}, {});
-  await track(click, member('author'));
+  const authorDevice = {...click, visitorId: randomUUID()};
+  await track(authorDevice, member('author'));
+  await track({...authorDevice, visitId: randomUUID()}, {});
   await track(claim, member('reader'));
   assert.equal((await visits()).size, 0);
   await Promise.all([track({...click, user_uid: 'forged', source: 'croix'}, guest), track(click, {})]);
@@ -54,7 +56,7 @@ try {
   await track(other, {});
   await track({...other, action: 'claim'}, member('author'));
   assert.equal((await visits()).docs.filter(d => d.data().self).length, 1);
-  const old = {...click, visitId: randomUUID()};
+  const old = {...click, visitorId: randomUUID(), visitId: randomUUID()};
   await track(old, {});
   const expired = (await visits()).docs.find(d => !d.data().self && !d.data().user_uid);
   await expired.ref.update({opened_at: new Date(Date.now() - 31 * 86400000)});
@@ -93,18 +95,46 @@ try {
   const readerOpen = {...fixed, ...click, shareId: fixed.shareId, visitId: randomUUID()};
   await assert.rejects(track({...readerOpen, ticket: '1'}, {}), {code: 'not-found'});
   await track({...readerOpen, visitorId: deviceTwo.visitorId}, sender);
+  const openFrom = (id, session = {}) =>
+    track({...readerOpen, visitorId: id, visitId: randomUUID()}, session);
+  await openFrom(deviceTwo.visitorId);
+  await openFrom(deviceTwo.visitorId, guest);
+  await openFrom(deviceTwo.visitorId, member('second-account'));
+  const targetVisits = () => firestore.collection('posterVisits').where('share_id', '==', targetId).get();
+  assert.equal((await targetVisits()).size, 0, 'second sending device is excluded after logout');
+
+  const device = {action: 'device', visitorId: randomUUID()};
+  for (const session of [{}, guest]) {
+    await assert.rejects(track(device, session), {code: 'unauthenticated'});
+  }
+  await assert.rejects(track({...device, visitorId: 'bad'}, sender), {code: 'invalid-argument'});
+  await assert.rejects(track({...device, uid: 'anyone'}, sender), {code: 'invalid-argument'});
+  await Promise.all([track(device, sender), track(device, sender)]);
+  await openFrom(device.visitorId);
+  assert.equal((await targetVisits()).size, 0, 'login alone protects the installation');
+  const restored = randomUUID();
+  const pending = {...readerOpen, visitorId: restored, visitId: randomUUID()};
+  await track(pending, {});
+  await track({...pending, action: 'claim'}, sender);
+  await openFrom(restored);
+  const pendingRows = await targetVisits();
+  assert.equal(pendingRows.size, 1);
+  assert.equal(pendingRows.docs[0].get('self'), true);
+  await track({action:'device', visitorId:readerOpen.visitorId},member('customer'));
   await track(readerOpen, member('customer'));
-  const readers = await firestore.collection('posterVisits').where('share_id', '==', targetId).get();
-  assert.equal(readers.size, 1);
-  assert.equal(readers.docs[0].data().author_uid, 'sender');
-  assert.equal(readers.docs[0].data().user_uid, 'customer');
+  const readers = (await targetVisits()).docs.filter(doc => !doc.get('self'));
+  assert.equal(readers.length, 1);
+  assert.equal(readers[0].get('author_uid'), 'sender');
+  assert.equal(readers[0].get('user_uid'), 'customer');
   for (const source of ['bingo','croix','community','draw']) {
     const event = {...fixed, source, ticket: '0', requestId: randomUUID()};
     await track(event, sender);
+    await track({...readerOpen, source, ticket: '0', visitorId: deviceTwo.visitorId, visitId: randomUUID()}, {});
     await track({...readerOpen, source, ticket: '0', visitId: randomUUID()}, {});
   }
   const content = await firestore.collection('posterVisits').where('referral', '==', fixed.shareId).get();
   assert.equal(new Set(content.docs.map(d => d.get('share_id'))).size, 5);
+  assert.equal(content.docs.filter(doc => !doc.get('self')).length, 5);
   const guestId = 'p1_' + createHash('sha256').update(JSON.stringify(
     ['choloto-poster-v1', 'guest', link.visitorId])).digest('hex').slice(0, 32);
   const guestSend = {...link, source: 'croix', shareId: guestId, requestId: randomUUID()};
@@ -138,6 +168,13 @@ try {
   });
   const {idToken, localId} = await signup.json();
   assert.ok(localId);
+  const known = {action: 'device', visitorId: randomUUID()};
+  await send(known, idToken);
+  const memberLink = {...link, shareId: randomUUID(),visitorId: randomUUID()};
+  await send(memberLink, idToken);
+  await send({...click, shareId: memberLink.shareId, visitorId: known.visitorId, visitId: randomUUID()});
+  const selfOpens = await firestore.collection('posterVisits').where('share_id', '==', memberLink.shareId).get();
+  assert.equal(selfOpens.size, 0);
   await send({...landing, action: 'claim', user_uid: 'spoofed'}, idToken);
   const claimed = await firestore.collection('posterVisits').where('share_id', '==', publicLink.shareId).get();
   assert.equal(claimed.size, 1);

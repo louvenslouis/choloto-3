@@ -17,7 +17,7 @@ import '/backend/schema/enums/enums.dart';
 
 import '/auth/base_auth_user_provider.dart';
 
-import '/services/startup_images.dart';
+import '/components/launch_logo.dart';
 import '/main.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/lat_lng.dart';
@@ -455,18 +455,7 @@ class FFRoute {
                   builder: (context, _) => builder(context, ffParams),
                 )
               : builder(context, ffParams);
-          final child = appStateNotifier.loading
-              ? Container(
-                  color: Colors.transparent,
-                  child: Center(
-                    child: Image(
-                      image: StartupImages.logo,
-                      width: MediaQuery.sizeOf(context).width * 0.45,
-                      fit: BoxFit.contain,
-                    ),
-                  ),
-                )
-              : page;
+          final child = appStateNotifier.loading ? const LaunchLogo() : page;
 
           final transitionInfo = state.transitionInfo;
           return transitionInfo.hasTransition

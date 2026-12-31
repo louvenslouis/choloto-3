@@ -13,6 +13,7 @@ import 'package:firebase_auth_platform_interface/firebase_auth_platform_interfac
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:choloto/settings/device_preferences.dart';
+import 'package:choloto/services/interface_sounds.dart';
 import 'package:choloto/services/public_username.dart';
 import 'package:choloto/main.dart' show MyApp;
 import 'package:choloto/settings/parametres/parametres_widget.dart';
@@ -164,6 +165,21 @@ void main() {
     expect(isProfileBirthdayInAgeRange(leapDay, DateTime(2026, 3, 1)), isTrue);
   });
 
+  testWidgets('Bingo fanfare defaults to on and respects a saved mute',
+      (tester) async {
+    expect(DevicePreferences().soundEffects, isTrue);
+    await FFLocalizations.initialize();
+    await tester.pumpWidget(MyApp());
+    await tester.pumpAndSettle();
+    bool enabled() =>
+        InterfaceSounds.enabledOf(tester.element(find.byType(Navigator).first));
+    expect(enabled(), isTrue);
+    expect(FFAppState().prefs.containsKey('settings.soundEffects'), isFalse);
+    await FFAppState().devicePreferences.setSoundEffects(false);
+    await tester.pumpAndSettle();
+    expect(enabled(), isFalse);
+  });
+
   test('unrecognized stored options use device defaults', () async {
     SharedPreferences.setMockInitialValues({
       'settings.homeDrawMarket': 'removed',
@@ -176,7 +192,7 @@ void main() {
     expect(prefs.market, HomeDrawMarket.ny);
     expect(prefs.size, ReadingSize.system);
     expect(prefs.reduceMotion, isFalse);
-    expect(prefs.soundEffects, isFalse);
+    expect(prefs.soundEffects, isTrue);
     const system = MediaQueryData(
         disableAnimations: true, textScaler: TextScaler.linear(1.8));
     expect(prefs.applyTo(system).disableAnimations, isTrue);
@@ -486,10 +502,10 @@ void main() {
 
     final sounds = find.byKey(const ValueKey('settings-sound-effects'));
     await tester.ensureVisible(sounds);
-    expect(tester.widget<SwitchListTile>(sounds).value, isFalse);
+    expect(tester.widget<SwitchListTile>(sounds).value, isTrue);
     await tester.tap(sounds);
     await tester.pumpAndSettle();
-    expect(prefs.soundEffects, isTrue);
+    expect(prefs.soundEffects, isFalse);
     final version = find.text('2.1 (42)');
     await tester.ensureVisible(version);
     String? copied;
@@ -516,10 +532,10 @@ void main() {
     expect(restored.market, HomeDrawMarket.fl);
     expect(restored.size, ReadingSize.extraLarge);
     expect(restored.reduceMotion, isTrue);
-    expect(restored.soundEffects, isTrue);
-    await restored.setSoundEffects(false);
+    expect(restored.soundEffects, isFalse);
+    await restored.setSoundEffects(true);
     FFAppState.reset();
     await FFAppState().initializePersistedState();
-    expect(FFAppState().devicePreferences.soundEffects, isFalse);
+    expect(FFAppState().devicePreferences.soundEffects, isTrue);
   });
 }

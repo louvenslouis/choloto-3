@@ -2,6 +2,7 @@ import '/components/vip_membership_medal.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
+import '/services/vip_clock.dart';
 import 'package:flutter/material.dart';
 
 import 'subscription_transaction.dart';
@@ -14,7 +15,6 @@ class SubscriptionTransactionsPanel extends StatelessWidget {
     required this.onRenew,
     this.loading = false,
     this.loadFailed = false,
-    this.now,
   });
 
   final List<SubscriptionTransaction> transactions;
@@ -22,14 +22,19 @@ class SubscriptionTransactionsPanel extends StatelessWidget {
   final VoidCallback onRenew;
   final bool loading;
   final bool loadFailed;
-  final DateTime? now;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => VipTimeBuilder(
+        expiration: subscriptionEnd,
+        builder: _buildPanel,
+      );
+
+  Widget _buildPanel(BuildContext context, DateTime? now) {
     final theme = FlutterFlowTheme.of(context);
     final tokens = theme.designToken;
-    final referenceTime = now ?? getCurrentTimestamp;
-    final isActive = subscriptionEnd?.isAfter(referenceTime) ?? false;
+    final isActive = now == null
+        ? null
+        : hasActiveVipSubscription(expiration: subscriptionEnd, now: now);
     final latest = transactions.isEmpty ? null : transactions.first;
     final previous = transactions.skip(1).take(3).toList(growable: false);
     final hiddenCount = transactions.length > 4 ? transactions.length - 4 : 0;
@@ -40,7 +45,7 @@ class SubscriptionTransactionsPanel extends StatelessWidget {
       children: [
         _SubscriptionStatusCard(
           expiration: subscriptionEnd,
-          now: referenceTime,
+          active: isActive,
         ),
         SizedBox(height: tokens.spacing.lg),
         _SectionTitle(
@@ -74,11 +79,11 @@ class SubscriptionTransactionsPanel extends StatelessWidget {
         FFButtonWidget(
           key: const ValueKey('subscription-renew-button'),
           onPressed: onRenew,
-          text: FFLocalizations.of(context).getText(
-            isActive
-                ? 'subscription_renew_action'
-                : 'subscription_become_vip_action',
-          ),
+          text: FFLocalizations.of(context).getText(switch (isActive) {
+            true => 'subscription_renew_action',
+            false => 'subscription_become_vip_action',
+            null => 'eywbwq85',
+          }),
           icon: const Icon(Icons.workspace_premium_outlined, size: 22.0),
           options: FFButtonOptions(
             width: double.infinity,
@@ -105,17 +110,18 @@ class SubscriptionTransactionsPanel extends StatelessWidget {
 }
 
 class _SubscriptionStatusCard extends StatelessWidget {
-  const _SubscriptionStatusCard({required this.expiration, required this.now});
+  const _SubscriptionStatusCard(
+      {required this.expiration, required this.active});
 
   final DateTime? expiration;
-  final DateTime now;
+  final bool? active;
 
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
     final tokens = theme.designToken;
     final expirationDate = expiration;
-    final isActive = expirationDate?.isAfter(now) ?? false;
+    final isActive = active == true;
     final isExpired = expirationDate != null && !isActive;
     final statusColor = isActive
         ? theme.success
@@ -156,39 +162,43 @@ class _SubscriptionStatusCard extends StatelessWidget {
                           .getText('subscription_plan_name'),
                       style: tokens.vip.typography.heading(22),
                     ),
-                    SizedBox(height: tokens.spacing.xs),
-                    Text(
-                      dateLabel,
-                      style: theme.bodyMedium.override(
-                        color: tokens.home.mutedText,
-                        letterSpacing: 0.0,
+                    if (active != null) ...[
+                      SizedBox(height: tokens.spacing.xs),
+                      Text(
+                        dateLabel,
+                        style: theme.bodyMedium.override(
+                          color: tokens.home.mutedText,
+                          letterSpacing: 0.0,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
             ],
           ),
-          SizedBox(height: tokens.spacing.md),
-          Container(
-            padding: EdgeInsetsDirectional.symmetric(
-              horizontal: tokens.spacing.sm,
-              vertical: tokens.spacing.xs,
-            ),
-            decoration: BoxDecoration(
-              color: statusColor.withValues(alpha: 0.14),
-              border: Border.all(color: statusColor.withValues(alpha: .65)),
-              borderRadius: BorderRadius.circular(tokens.radius.full),
-            ),
-            child: Text(
-              FFLocalizations.of(context).getText(statusKey),
-              style: theme.labelMedium.override(
-                color: theme.primaryText,
-                letterSpacing: 0.0,
-                fontWeight: FontWeight.w600,
+          if (active != null) ...[
+            SizedBox(height: tokens.spacing.md),
+            Container(
+              padding: EdgeInsetsDirectional.symmetric(
+                horizontal: tokens.spacing.sm,
+                vertical: tokens.spacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.14),
+                border: Border.all(color: statusColor.withValues(alpha: .65)),
+                borderRadius: BorderRadius.circular(tokens.radius.full),
+              ),
+              child: Text(
+                FFLocalizations.of(context).getText(statusKey),
+                style: theme.labelMedium.override(
+                  color: theme.primaryText,
+                  letterSpacing: 0.0,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );

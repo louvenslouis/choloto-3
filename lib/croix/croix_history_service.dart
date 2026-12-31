@@ -16,44 +16,40 @@ typedef CroixHistoryPage = ({
   CroixHistoryCursor? cursor,
 });
 
-/// Invalidate the open archive on sign-out, account change or expiry, even
-/// when no new publication or profile update arrives.
-Stream<String?> watchCroixHistoryMember() =>
-    FirebaseAuth.instance.userChanges().switchMap((user) {
-      if (user == null || user.isAnonymous) return Stream<String?>.value(null);
+typedef CroixHistoryMember = ({String uid, DateTime expiration});
+
+extension CroixHistoryAccess on CroixHistoryMember {
+  bool isActiveAt(DateTime? time) => time != null && expiration.isAfter(time);
+}
+
+/// Keep the confirmed profile subscription independent of clock refreshes.
+/// The archive checks expiration again when the clock changes or time runs out.
+Stream<CroixHistoryMember?> watchCroixHistoryMember() => FirebaseAuth.instance
+        .userChanges()
+        .map((user) => user == null || user.isAnonymous ? null : user.uid)
+        // Refreshing an ID token for the clock must not reopen the profile stream.
+        .distinct()
+        .switchMap<CroixHistoryMember?>((uid) {
+      if (uid == null) return Stream.value(null);
       return FirebaseFirestore.instance
-          .doc('user/${user.uid}')
+          .doc('user/$uid')
           .snapshots(includeMetadataChanges: true)
-          .switchMap((profile) {
+          .map((profile) {
         if (profile.metadata.isFromCache || profile.metadata.hasPendingWrites) {
-          return Stream<String?>.error(StateError('Unconfirmed membership'));
+          throw StateError('Unconfirmed membership');
         }
-        return croixHistoryMemberForProfile(user.uid, profile.data());
+        return croixHistoryMemberForProfile(uid, profile.data());
       }).startWith(null);
     });
 
-Stream<String?> croixHistoryMemberForProfile(
+CroixHistoryMember? croixHistoryMemberForProfile(
     String uid, Map<String, dynamic>? profile) {
   final expiry = profile?['end_sub'];
   if (expiry is! Timestamp ||
       (profile!.containsKey('uid') && profile['uid'] != uid)) {
-    return Stream<String?>.value(null);
+    return null;
   }
-  return _untilExpiry(uid, expiry.toDate());
-}
-
-// Browsers cap a single timer at roughly 24 days. Recheck long memberships
-// before that limit, and near expiry use the exact remaining duration.
-Stream<String?> _untilExpiry(String uid, DateTime end) {
-  final remaining = end.difference(DateTime.now());
-  if (remaining <= Duration.zero) return Stream<String?>.value(null);
-  const day = Duration(days: 1);
-  if (remaining <= day) {
-    return TimerStream<String?>(null, remaining).startWith(uid);
-  }
-  return TimerStream(0, day)
-      .switchMap((_) => _untilExpiry(uid, end))
-      .startWith(uid);
+  return (uid: uid, expiration: expiry.toDate());
 }
 
 class CroixHistoryAccessDenied implements Exception {

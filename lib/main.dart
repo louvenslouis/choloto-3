@@ -20,6 +20,7 @@ import 'flutter_flow/flutter_flow_util.dart';
 import 'flutter_flow/internationalization.dart';
 import '/services/startup_images.dart';
 import 'services/app_audience.dart';
+import 'services/vip_clock.dart';
 import 'services/push_notification_service.dart';
 import 'services/poster_tracking.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -34,12 +35,16 @@ void main() async {
   usePathUrlStrategy();
 
   await initFirebase();
+  // Refresh a restored member's token before starting Firestore listeners.
+  // The auth stream below reuses the same sync for this UID.
+  final vipStartup = VipClock.instance.start();
   AppAudience.start();
   await FFLocalizations.initialize();
 
   final appState = FFAppState(); // Initialize FFAppState
   await appState.initializePersistedState();
   PosterTracking.instance.restoreVisitor(appState.prefs);
+  await vipStartup;
 
   runApp(ChangeNotifierProvider(
     create: (context) => appState,
@@ -155,12 +160,13 @@ class _MyAppState extends State<MyApp> {
         },
       ),
     );
+    WidgetsBinding.instance.addObserver(VipClock.instance);
     _authenticatedUserSubscription = authenticatedUserStream.listen((_) {});
     _firebaseUserSubscription = cholotoFirebaseUserStream().listen((user) {
       _appStateNotifier.update(user);
-      unawaited(AppAudience.instance?.onSession(
-        user.loggedIn && !user.isAnonymous ? user.uid : null,
-      ));
+      final member = user.loggedIn && !user.isAnonymous ? user.uid : null;
+      unawaited(VipClock.instance.onSession(member));
+      unawaited(AppAudience.instance?.onSession(member));
       unawaited(PosterTracking.instance.onAuthChanged());
       unawaited(PushNotificationService.instance.syncAuthorizedSubscription());
     });
@@ -187,6 +193,8 @@ class _MyAppState extends State<MyApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(VipClock.instance);
+    unawaited(VipClock.instance.onSession(null));
     AppAudience.instance?.dispose();
     _router.routeInformationProvider.removeListener(_trackPosterRoute);
     _authenticatedUserSubscription?.cancel();

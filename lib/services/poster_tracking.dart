@@ -50,6 +50,7 @@ class PosterTracking {
 
   static const _visitorKey = 'poster_visitor_v1';
   static const _lastKey = 'poster_visit_v1';
+  static const _deviceKey = 'poster_registered_device_v1';
   static final _personal = RegExp(r'^p1_[0-9a-f]{32}$');
   static final _id = RegExp(
       r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
@@ -191,7 +192,29 @@ class PosterTracking {
   }
 
   // Auth restoration may race with the first route, or happen after a reload.
-  Future<void> onAuthChanged() => _enqueue(null);
+  Future<void> onAuthChanged() async {
+    final member = _member();
+    await Future.wait([
+      _enqueue(null),
+      if (member != null) _rememberDevice(member),
+    ]);
+  }
+
+  // This is independent of the last visit. A member may sign in on a
+  // second installation without ever having opened a shared link there.
+  Future<void> _rememberDevice(String member) async {
+    try {
+      final prefs = await _preferences();
+      final visitor = _visitor(prefs);
+      final key =
+          sha256.convert(utf8.encode(jsonEncode([member, visitor]))).toString();
+      if (prefs?.getString(_deviceKey) == key || _member() != member) return;
+      await _send({'action': 'device', 'visitorId': visitor}, member);
+      if (_member() == member) await prefs?.setString(_deviceKey, key);
+    } catch (_) {
+      // Older servers and offline sessions retry on the next auth restoration.
+    }
+  }
 
   Future<void> _enqueue(Map<String, String>? target) {
     final time = _now();

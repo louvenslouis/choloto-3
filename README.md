@@ -6,6 +6,30 @@ A new Flutter project.
 
 FlutterFlow projects are built to run on the Flutter _stable_ release.
 
+## Heure Firebase et accès VIP
+
+Au démarrage de l’application sur Android, iOS et le Web, `VipClock` lance le
+renouvellement du jeton du membre connecté avant les écoutes Firestore. L’événement Auth
+initial pour le même compte réutilise cette requête. Une connexion ultérieure
+initialise aussi l’horloge. Les visiteurs anonymes ne la déclenchent pas.
+
+Tous les contrôles VIP utilisent l’heure d’émission du nouveau jeton
+(`getIdTokenResult(true)`, champ `issuedAtTime`) et le temps écoulé mesuré
+par `Stopwatch`. La date du téléphone sert seulement à détecter une dérive
+à la reprise. En cas de dérive ou d’échec, l’accès VIP attend une nouvelle
+synchronisation réussie. L’application attend cette opération au maximum
+deux secondes au démarrage.
+
+Firebase fournit l’heure d’émission à la seconde près. Pour éviter de donner
+brièvement accès à un profil gratuit créé avec `end_sub = serverTimestamp()`,
+l’horloge retient la fin de cette seconde et compte le temps écoulé depuis
+le début de la requête. L’accès peut donc prendre fin un peu avant l’échéance.
+La marge maximale correspond à la durée de la requête augmentée d’une seconde.
+
+L’horloge ne lit aucun document et ne nécessite aucun déploiement Firebase.
+Les clients publiés conservent leurs règles, chemins et champs, dont
+`/user/{uid}.end_sub`. Le contrôle local ne remplace pas les règles serveur.
+
 ## Déployer sur Cloudflare Pages
 
 Cette application est une application Flutter Web. Le dossier à publier est

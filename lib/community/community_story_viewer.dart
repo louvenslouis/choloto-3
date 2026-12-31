@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -17,6 +18,7 @@ import '/stories/story_backdrop.dart';
 import '/services/poster_tracking.dart';
 import '/stories/story_body.dart';
 import '/stories/story_comment_button.dart';
+import '/stories/story_sound_button.dart';
 import '/stories/story_viewer_shell.dart';
 import 'community_hidden_people.dart';
 import 'community_story_comments.dart';
@@ -31,12 +33,14 @@ class CommunityStoryViewer extends StatefulWidget {
     super.key,
     this.initialStoryId,
     this.service,
+    this.playerFactory,
     required this.shareUri,
     required this.onClose,
   });
 
   final String? initialStoryId;
   final CommunityStoryService? service;
+  final AudioPlayer Function()? playerFactory;
   final Uri Function(String storyId) shareUri;
   final VoidCallback onClose;
 
@@ -72,7 +76,10 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
   bool _routeVisible = true;
   bool _manual = false;
   final _pointers = <int>{};
-  bool _holdVoice = false;
+  int? _playButtonPointer;
+  bool _overlayOpen = false;
+  // Stop the player synchronously, before the next frame or native sheet.
+  final _voiceHeld = ValueNotifier(false);
   Timer? _expiry;
   String? _memberUid;
   String? get _currentMemberUid {
@@ -86,6 +93,7 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
       _active &&
       _routeVisible &&
       !_manual &&
+      !_overlayOpen &&
       !_busy &&
       !_loading &&
       _error == null &&
@@ -112,7 +120,8 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
 
   void _release(PointerEvent event) {
     _pointers.remove(event.pointer);
-    if (_pointers.isEmpty && _holdVoice) setState(() => _holdVoice = false);
+    if (_playButtonPointer == event.pointer) _playButtonPointer = null;
+    if (_pointers.isEmpty) _voiceHeld.value = _overlayOpen;
     _syncProgress();
   }
 
@@ -184,12 +193,19 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
       _refreshCurrent();
     } else {
       _progress.stop();
+      if (state == AppLifecycleState.hidden) {
+        // A finger lifted on the lock screen may never send us a pointer up.
+        for (final pointer in _pointers) {
+          WidgetsBinding.instance.cancelPointer(pointer);
+        }
+      }
     }
   }
 
   @override
   void dispose() {
     _expiry?.cancel();
+    _voiceHeld.dispose();
     _progress.dispose();
     AppStateNotifier.instance.removeListener(_sessionChanged);
     WidgetsBinding.instance.removeObserver(this);
@@ -541,6 +557,9 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
             title: name ?? title,
             avatar: const StoryAvatar(child: CommunityStoryArtwork()),
             headerAction: _loading && post == null ? null : _buildMenu(post),
+            soundButton: post?.media == CommunityMedia.voice
+                ? const StorySoundButton()
+                : null,
             publishedAge: post == null ? null : l.storyAge(post.createdAt),
             // Keep the portrait controls usable on short landscape displays.
             aspectRatio: math.max(cholotoStoryAspectRatio,
@@ -560,7 +579,7 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
             onClose: _close,
             onPause: () {
               if (_post?.media == CommunityMedia.voice) {
-                setState(() => _holdVoice = true);
+                _voiceHeld.value = true;
               }
             },
             navigationEnabled: post != null && !_busy && !_loading,
@@ -612,8 +631,26 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
             ])));
   }
 
+  void _setOverlayOpen(bool open) {
+    if (!mounted) return;
+    _overlayOpen = open;
+    _voiceHeld.value = open || _pointers.isNotEmpty;
+    _syncProgress();
+  }
+
+  void _openOverlay(CommunityPost post, Future<void> Function() show) {
+    _act(post, () async {
+      _setOverlayOpen(true);
+      try {
+        await show();
+      } finally {
+        _setOverlayOpen(false);
+      }
+    });
+  }
+
   void _comments(CommunityPost post, {bool autofocus = false}) {
-    _act(
+    _openOverlay(
         post,
         () => showCommunityComments(
             context: context,
@@ -641,31 +678,45 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
               label: Text(l.getText('story_retry'))),
         _buildActions(post),
       ]),
-      child: CommunityStoryContent(
-        key: ValueKey(post.id),
-        post: post,
-        media: type == null
-            ? null
-            : CommunityStoryMedia(
-                type: type,
-                durationMs: post.durationMs,
-                load: () => _service.loadMedia(post),
-                reader: true,
-                onArtworkReady: (artwork) {
-                  if (!mounted || _currentId != post.id) return;
-                  setState(() => _artwork = artwork);
-                  if (type == CommunityMedia.image) {
-                    _ready = true;
-                    _syncProgress();
-                  }
-                },
-                holdVoice: _holdVoice,
-                onVoiceProgress: (value) {
-                  if (!mounted || _currentId != post.id) return;
-                  _progress.value = value;
-                  if (value == 1 && _canAdvance) _next();
-                },
-              ),
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (event) {
+          // The play button handles its own taps. Pressing the rest of the
+          // story freezes even the first fraction of a short voice message.
+          if (type == CommunityMedia.voice &&
+              event.pointer != _playButtonPointer) {
+            _voiceHeld.value = true;
+          }
+        },
+        child: CommunityStoryContent(
+          key: ValueKey(post.id),
+          post: post,
+          media: type == null
+              ? null
+              : CommunityStoryMedia(
+                  type: type,
+                  durationMs: post.durationMs,
+                  load: () => _service.loadMedia(post),
+                  reader: true,
+                  playerFactory: widget.playerFactory,
+                  onArtworkReady: (artwork) {
+                    if (!mounted || _currentId != post.id) return;
+                    setState(() => _artwork = artwork);
+                    if (type == CommunityMedia.image) {
+                      _ready = true;
+                      _syncProgress();
+                    }
+                  },
+                  voiceHeld: _voiceHeld,
+                  onPlayPointerDown: (event) =>
+                      _playButtonPointer = event.pointer,
+                  onVoiceProgress: (value) {
+                    if (!mounted || _currentId != post.id) return;
+                    _progress.value = value;
+                    if (value == 1 && _canAdvance) _next();
+                  },
+                ),
+        ),
       ),
     );
   }
@@ -689,20 +740,27 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
               crText: 'Jere estati mwen')
           : MaterialLocalizations.of(context).showMenuTooltip,
       enabled: !_busy && !_loading,
-      onSelected: (action) {
-        if (action == 'hidden') {
-          _manageHiddenPeople();
-          return;
-        }
-        if (post == null || _post?.id != post.id) return;
-        switch (action) {
-          case 'hide':
-            _hideAuthor(post);
-          case 'report':
-            _report(post, report);
-          case 'edit':
-          case 'delete':
-            _act(post, () => _manage(post, action));
+      onOpened: () => _setOverlayOpen(true),
+      onCanceled: () => _setOverlayOpen(false),
+      onSelected: (action) async {
+        // Keep playback paused through any sheet or dialog opened by the menu.
+        try {
+          if (action == 'hidden') {
+            await _manageHiddenPeople();
+            return;
+          }
+          if (post == null || _post?.id != post.id) return;
+          switch (action) {
+            case 'hide':
+              await _hideAuthor(post);
+            case 'report':
+              await _report(post, report);
+            case 'edit':
+            case 'delete':
+              await _act(post, () => _manage(post, action));
+          }
+        } finally {
+          _setOverlayOpen(false);
         }
       },
       itemBuilder: (_) => [
@@ -757,7 +815,7 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
                     label: share,
                     onPressed: _busy
                         ? null
-                        : () => _act(post, () => _share(post, anchor)),
+                        : () => _openOverlay(post, () => _share(post, anchor)),
                   ))),
       SizedBox(height: s.sm),
       Row(children: [

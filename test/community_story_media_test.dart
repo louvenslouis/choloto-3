@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:choloto/app_state.dart';
 import 'package:choloto/auth/base_auth_user_provider.dart';
 import 'package:choloto/community/community_story_composer.dart';
 import 'package:choloto/community/community_story_content.dart';
@@ -23,11 +24,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 // Match the home screen's offline font fixture.
 // ignore: implementation_imports
 import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
 
-import 'support_voice_test.dart' show FakeVoiceRecorder;
+import 'support_voice_test.dart' show FakeAudioPlayer, FakeVoiceRecorder;
 import 'support/username_fixture.dart';
 
 class _Fonts extends Fake implements AssetManifest {
@@ -146,6 +148,10 @@ class _Stories extends Fake implements CommunityStoryService {
       ]);
 
   @override
+  Future<CommunityPost?> get(String id) async =>
+      (await list()).items.where((post) => post.id == id).firstOrNull;
+
+  @override
   Future<CommunityPage<CommunityComment>> comments(String id,
           {String? cursor}) async =>
       CommunityPage(items: replies.toList());
@@ -160,7 +166,10 @@ class _Stories extends Fake implements CommunityStoryService {
         publicUsername: replies.isEmpty ? commenter : null);
     replies.insert(0, reply);
     return CommunityCommentResult(
-        post: post(null, 'Bon chans pou tout moun !', id: id), comment: reply);
+        post: id == 'voice'
+            ? post(CommunityMedia.voice, '')
+            : post(null, 'Bon chans pou tout moun !', id: id),
+        comment: reply);
   }
 
   @override
@@ -228,8 +237,235 @@ void main() {
       GoogleFonts.inter(fontWeight: FontWeight.w600),
     ]);
   });
+  Future<void> openVoice(WidgetTester tester, FakeAudioPlayer player,
+      CommunityStoryService service,
+      {required bool muted}) async {
+    SharedPreferences.setMockInitialValues({'settings.soundEffects': !muted});
+    FFAppState.reset();
+    addTearDown(FFAppState.reset);
+    await FFAppState().initializePersistedState();
+    await tester.pumpWidget(MaterialApp(
+      theme: DarkModeTheme().materialTheme,
+      locale: const Locale('en'),
+      supportedLocales: const [Locale('en')],
+      localizationsDelegates: const [FFLocalizationsDelegate()],
+      home: CommunityStoryViewer(
+          initialStoryId: 'voice',
+          service: service,
+          playerFactory: () => player,
+          shareUri: Uri.parse,
+          onClose: () {}),
+    ));
+    await tester.pump();
+    await tester.pump();
+  }
+
+  for (final muted in [false, true]) {
+    for (final lockDuringTouch in [false, true]) {
+      final interruption =
+          lockDuringTouch ? 'screen lock during a touch' : 'background';
+      testWidgets('$interruption holds the story until resumed (muted: $muted)',
+          (tester) async {
+        final player = FakeAudioPlayer();
+        final service = _Stories(tester.binding.clock.now, image);
+        await openVoice(tester, player, service, muted: muted);
+        double progress() => tester
+            .widget<StoryViewerShell>(find.byType(StoryViewerShell))
+            .progressAnimation
+            .value;
+        final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+        if (!muted) player.positions.add(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(progress(), closeTo(.3, .01));
+
+        // A touch interrupted by locking may never send its release to the app.
+        final finger = lockDuringTouch
+            ? await tester.startGesture(
+                tester.getCenter(find.byType(CommunityStoryContent)))
+            : null;
+        lifecycle(AppLifecycleState.inactive);
+        lifecycle(AppLifecycleState.hidden);
+        lifecycle(AppLifecycleState.paused);
+        await tester.pump(const Duration(seconds: 3));
+        lifecycle(AppLifecycleState.hidden);
+        lifecycle(AppLifecycleState.inactive);
+        // Waking the display without unlocking must not restart playback.
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(progress(), closeTo(.3, .01));
+        expect(player.pauses, muted ? 0 : 1);
+        expect(player.plays, muted ? 0 : 1);
+        lifecycle(AppLifecycleState.resumed);
+        await tester.pump();
+        await tester.pump();
+        expect(player.plays, muted ? 0 : 2);
+        expect(progress(), closeTo(.3, .01));
+        if (!muted) player.positions.add(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(progress(), closeTo(.5, .01));
+
+        await finger?.cancel();
+        await tester.tap(find.byKey(const ValueKey('support-audio-play')));
+        await tester.pump();
+        lifecycle(AppLifecycleState.inactive);
+        lifecycle(AppLifecycleState.resumed);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(progress(), closeTo(.5, .01));
+        expect(player.plays, muted ? 0 : 2);
+        expect(player.sources, muted ? 0 : 1);
+        expect(player.seeks, isEmpty);
+        expect(service.reads, muted ? isEmpty : ['voice']);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  }
+
+  testWidgets('a voice that expired in the background stays stopped',
+      (tester) async {
+    final player = FakeAudioPlayer();
+    final service = _Stories(tester.binding.clock.now, image);
+    await openVoice(tester, player, service, muted: false);
+    expect(player.plays, 1);
+    final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.hidden);
+    await tester.pump(const Duration(minutes: 2));
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byType(SupportAudioPlayer), findsNothing);
+    expect(player.plays, 1);
+    expect(player.disposals, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('touch holds the voice immediately until the last finger leaves',
+      (tester) async {
+    final player = FakeAudioPlayer();
+    final service = _Stories(tester.binding.clock.now, image);
+    await openVoice(tester, player, service, muted: true);
+    double progress() => tester
+        .widget<StoryViewerShell>(find.byType(StoryViewerShell))
+        .progressAnimation
+        .value;
+    final center = tester.getCenter(find.byType(CommunityStoryContent));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(progress(), closeTo(.3, .01));
+    final muted = await tester.startGesture(center);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(progress(), closeTo(.3, .01));
+    await tester.pump(const Duration(seconds: 2));
+    expect(progress(), closeTo(.3, .01));
+    expect(service.reads, isEmpty);
+    await muted.up();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(progress(), closeTo(.5, .01));
+
+    await tester.tap(find.byKey(const ValueKey('story-sound-toggle')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(player.plays, 1);
+    final first = await tester.startGesture(center - const Offset(0, 90));
+    expect(player.pauses, 1);
+    await tester.pump(const Duration(seconds: 1));
+    final second = await tester.startGesture(center + const Offset(0, 80));
+    await first.up();
+    await tester.pump(const Duration(seconds: 1));
+    expect(player.plays, 1);
+    expect(player.pauses, 1);
+    await second.cancel();
+    await tester.pumpAndSettle();
+    expect(player.plays, 2);
+    expect(player.sources, 1);
+    expect(player.seeks, [const Duration(milliseconds: 500)]);
+    expect(service.reads, ['voice']);
+
+    await tester.tap(find.byKey(const ValueKey('support-audio-play')));
+    await tester.pumpAndSettle();
+    expect(player.pauses, 2);
+    await tester.longPressAt(center);
+    await tester.pumpAndSettle();
+    expect(player.plays, 2);
+    expect(progress(), closeTo(.5, .01));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+      'the story menu holds voice playback through dismissal and dialogs',
+      (tester) async {
+    final player = FakeAudioPlayer();
+    final service = _Stories(tester.binding.clock.now, image);
+    await openVoice(tester, player, service, muted: true);
+    double progress() => tester
+        .widget<StoryViewerShell>(find.byType(StoryViewerShell))
+        .progressAnimation
+        .value;
+    final menu = find.byIcon(Icons.more_vert_rounded);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(progress(), closeTo(.3, .01));
+    await tester.tap(menu);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('Report'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(progress(), closeTo(.3, .01));
+    expect(service.reads, isEmpty);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(progress(), closeTo(.5, .01));
+    await tester.tap(find.byKey(const ValueKey('story-sound-toggle')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(player.plays, 1);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(player.pauses, 1);
+    await tester.pump(const Duration(seconds: 3));
+    expect(player.plays, 1);
+    expect(progress(), .5);
+    await tester.tapAt(const Offset(24, 300));
+    await tester.pumpAndSettle();
+    expect(player.plays, 2);
+
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(player.pauses, 2);
+    await tester.tap(find.text('Report'));
+    await tester.pumpAndSettle();
+    expect(find.text('Report this status?'), findsOneWidget);
+    expect(player.plays, 2);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(player.plays, 3);
+    expect(progress(), .5);
+    expect(player.sources, 1);
+    expect(player.seeks, [const Duration(milliseconds: 500)]);
+    expect(service.reads, ['voice']);
+
+    await tester.tap(find.byKey(const ValueKey('support-audio-play')));
+    await tester.pumpAndSettle();
+    expect(player.pauses, 3);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(player.plays, 3);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('progress waits for touch, menus, comments, photos and voice',
       (tester) async {
+    SharedPreferences.setMockInitialValues({'settings.soundEffects': false});
+    FFAppState.reset();
+    addTearDown(FFAppState.reset);
+    await FFAppState().initializePersistedState();
+    final player = FakeAudioPlayer();
+    final replay = FakeAudioPlayer();
     final old = AppStateNotifier.instance.user;
     AppStateNotifier.instance.user = _Member();
     addTearDown(() => AppStateNotifier.instance.user = old);
@@ -245,7 +481,10 @@ void main() {
       supportedLocales: const [Locale('en')],
       localizationsDelegates: const [FFLocalizationsDelegate()],
       home: CommunityStoryViewer(
-          service: service, shareUri: Uri.parse, onClose: () => closed++),
+          service: service,
+          playerFactory: () => player.disposals == 0 ? player : replay,
+          shareUri: Uri.parse,
+          onClose: () => closed++),
     ));
     final content = find.byType(CommunityStoryContent);
     double progress() => tester
@@ -315,15 +554,100 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(seconds: 8));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(find.byType(SupportAudioPlayer), findsOneWidget);
     expect(service.reads, ['image', 'image']);
-    await tester.pump(const Duration(seconds: 8));
-    expect(progress(), 0);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(progress(), closeTo(.4, .01));
+    expect(player.plays, 0);
+    final wave = tester.widget<CustomPaint>(find.descendant(
+        of: find.byType(SupportAudioPlayer),
+        matching: find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter is VoiceWave)));
+    expect((wave.painter as VoiceWave).progress, closeTo(progress(), .01));
+    final comments = find.byKey(const ValueKey('community-story-comment-open'));
+    await tester.tap(comments);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(input, findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(progress(), closeTo(.4, .01));
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 599));
+    expect(find.byType(SupportAudioPlayer), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump();
+    expect(find.textContaining('Bon dimanche !'), findsOneWidget);
+    expect(service.reads, ['image', 'image']);
+    expect(player.plays, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(progress(), closeTo(.25, .01));
+    await tester.tap(find.byKey(const ValueKey('story-sound-toggle')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(service.reads, ['image', 'image', 'voice']);
+    expect(player.plays, 1);
+    expect(player.seeks, [const Duration(milliseconds: 250)]);
+    player.positions.add(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(progress(), .5);
+    await tester.tap(comments);
+    await tester.pumpAndSettle();
+    expect(input, findsOneWidget);
+    expect(player.pauses, 1);
+    await tester.enterText(input, 'Mèsi !');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('community-comment-send')));
+    await tester.pumpAndSettle();
+    expect(service.replies.single.text, 'Mèsi !');
+    await tester.pump(const Duration(seconds: 3));
+    expect(progress(), .5);
+    expect(player.plays, 1);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    expect(player.plays, 2);
+    expect(progress(), .5);
+    expect(player.sources, 1);
+    expect(player.seeks, [const Duration(milliseconds: 250)]);
+    expect(service.reads, ['image', 'image', 'voice']);
+    player.completions.add(null);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(SupportAudioPlayer), findsNothing);
+    expect(player.disposals, 1);
+    expect(find.textContaining('Bon dimanche !'), findsOneWidget);
     expect(closed, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(replay.plays, 1);
+    await tester.flingFrom(
+        tester.getCenter(content), const Offset(0, -155), 900);
+    await tester.pumpAndSettle();
+    expect(input, findsOneWidget);
+    expect(replay.pauses, 1);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(replay.plays, 2);
+    await tester.tap(find.byKey(const ValueKey('support-audio-play')));
+    await tester.pumpAndSettle();
+    expect(replay.pauses, 2);
+    await tester.tap(comments);
+    await tester.pumpAndSettle();
+    expect(input, findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    expect(replay.plays, 2);
+    expect(replay.sources, 1);
     await tester.flingFrom(
         tester.getCenter(content), const Offset(0, 155), 900);
     expect(closed, 1);
+    await tester.pumpWidget(const SizedBox());
+    expect(replay.disposals, 1);
   });
 
   for (final locale in ['fr', 'en', 'cr']) {
@@ -334,6 +658,10 @@ void main() {
     ]) {
       final label = '$locale-${size.width.toInt()}';
       testWidgets('media composer and reader $label', (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        FFAppState.reset();
+        addTearDown(FFAppState.reset);
+        await FFAppState().initializePersistedState();
         final old = AppStateNotifier.instance.user;
         AppStateNotifier.instance.user = _Member();
         addTearDown(() => AppStateNotifier.instance.user = old);
@@ -438,6 +766,11 @@ void main() {
         await waitForAttachment();
         expect(recorder.stops, 1);
         expect(find.byType(SupportAudioPlayer), findsOneWidget);
+        expect(
+            tester
+                .widget<SupportAudioPlayer>(find.byType(SupportAudioPlayer))
+                .autoplay,
+            isFalse);
         expect(find.text('0:00 / 0:01'), findsOneWidget);
         await capture(tester, 'preview-$label');
         await tap(remove);
@@ -487,8 +820,14 @@ void main() {
         tester.view.resetViewInsets();
 
         service.fail = true;
+        final players = <FakeAudioPlayer>[];
         await tester.pumpWidget(app(CommunityStoryViewer(
             service: service,
+            playerFactory: () {
+              final player = FakeAudioPlayer();
+              players.add(player);
+              return player;
+            },
             shareUri: (id) => Uri(path: id),
             onClose: () {})));
         await tester.pumpAndSettle();
@@ -515,15 +854,37 @@ void main() {
             tester
                 .getSize(find.byKey(const ValueKey('community-story-viewer'))));
         await capture(tester, 'image-reader-$label');
+        final sound = find.byKey(const ValueKey('story-sound-toggle'));
+        expect(sound, findsNothing);
         await tester.tapAt(tester.getCenter(
             find.byKey(const ValueKey('community-story-next-area'))));
         await tester.pumpAndSettle();
-        expect(service.reads, ['image', 'image']);
-        expect(backdrop, findsNothing);
-        final player =
+        expect(service.reads, ['image', 'image', 'voice']);
+        final player = players.single;
+        expect(player.plays, 1);
+        expect(find.byIcon(Icons.pause_rounded), findsOneWidget);
+        expect(sound.hitTestable(), findsOneWidget);
+        final close =
+            find.byKey(const ValueKey('community-story-close-button'));
+        expect(tester.getCenter(sound).dy, tester.getCenter(close).dy);
+        expect(tester.getCenter(find.byIcon(Icons.more_vert_rounded)).dy,
+            tester.getCenter(sound).dy);
+        final headerTitle = tester.renderObject<RenderParagraph>(
+            find.byKey(const ValueKey('community-story-header-title')));
+        expect(headerTitle.didExceedMaxLines, isFalse);
+        expect(tester.getRect(sound).right,
+            lessThanOrEqualTo(tester.getRect(close).left));
+        await tap(sound);
+        expect(find.byIcon(Icons.volume_off_rounded), findsOneWidget);
+        expect(FFAppState().devicePreferences.soundEffects, isFalse);
+        SupportAudioPlayer voice() =>
             tester.widget<SupportAudioPlayer>(find.byType(SupportAudioPlayer));
-        expect((await player.load()).durationMs, 1000);
-        await tester.pumpAndSettle();
+        expect(voice().muted, isTrue);
+        await tap(sound);
+        expect(voice().muted, isFalse);
+        expect(service.reads, ['image', 'image', 'voice']);
+        expect(player.plays, 1);
+        expect(player.volumes, [0.0, 1.0]);
         final wave = tester.widget<CustomPaint>(
             find.descendant(of: backdrop, matching: find.byType(CustomPaint)));
         expect(wave.painter, isA<VoiceWave>());
@@ -531,6 +892,7 @@ void main() {
         await capture(tester, 'voice-reader-$label');
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
         await tester.pumpAndSettle();
+        expect(player.disposals, 1);
         final content = find.byType(CommunityStoryContent);
         expect(find.text('Bon chans pou tout moun !'), findsOneWidget);
         void expectPlainText() {
@@ -546,6 +908,7 @@ void main() {
         }
 
         expectPlainText();
+        expect(sound, findsNothing);
         await capture(tester, 'text-reader-$label');
         expect(find.text('Marie Jean'), findsNothing);
         service.writer.changes.add('Marie Jean');
@@ -670,6 +1033,9 @@ void main() {
             tester.getCenter(content), const Offset(145, 0), 900);
         await tester.pumpAndSettle();
         expect(find.byType(SupportAudioPlayer), findsOneWidget);
+        expect(sound.hitTestable(), findsOneWidget);
+        expect(players, hasLength(2));
+        expect(players.last.plays, 1);
         final (manage, show, all) = switch (locale) {
           'fr' => ('Personnes masquées', 'Réafficher', 'Tout réafficher'),
           'cr' => ('Moun ou kache', 'Montre ankò', 'Montre tout ankò'),
@@ -677,6 +1043,8 @@ void main() {
         };
         await tap(menu);
         await tap(find.text(manage));
+        expect(players.last.pauses, 1);
+        expect(players.last.plays, 1);
         expect(find.textContaining('private-key'), findsNothing);
         expect(find.byType(TextField), findsNothing);
         expect(find.text(show), findsNWidgets(3));
@@ -696,6 +1064,8 @@ void main() {
         expect(service.entries, isEmpty);
         expect(find.text(show), findsNothing);
         await tap(find.byType(CloseButton));
+        expect(players.last.disposals, 1);
+        expect(players.last.plays, 1);
         expect(
             tester
                 .widget<StoryViewerShell>(find.byType(StoryViewerShell))

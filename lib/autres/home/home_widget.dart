@@ -18,6 +18,7 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/index.dart';
 import '/services/engagement_service.dart';
+import '/services/vip_clock.dart';
 import '/support/support_conversation.dart';
 import '/youtube/youtube_feed_service.dart';
 import '/youtube/youtube_story.dart';
@@ -50,7 +51,7 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
   StreamSubscription<UserRecord?>? _subscriptionReminderSubscription;
   StreamSubscription<SupportConversation?>? _supportConversationSubscription;
   StreamSubscription<List<BingoRecord>>? _bingoStoriesSubscription;
-  Timer? _subscriptionExpirationTimer;
+  StreamSubscription<DateTime?>? _subscriptionClock;
   Timer? _bingoExpirationTimer;
   List<BingoRecord> _bingoRecords = const [];
   DateTime? _latestSubscriptionExpiration;
@@ -73,14 +74,10 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _model = createModel(context, () => HomeModel());
-    _updateSubscriptionExpiration(
-      currentUserDocument?.endSub,
-      rebuild: false,
-    );
+    _updateSubscriptionExpiration(currentUserDocument?.endSub);
     _subscriptionReminderSubscription = authenticatedUserStream.listen((user) {
       _subscribeToSupportConversation(currentUserUid);
       _updateSubscriptionExpiration(user?.endSub);
-      unawaited(_maybeShowSubscriptionExpirationReminder());
     });
     _subscribeToSupportConversation(currentUserUid);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -103,7 +100,7 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     BingoScreenConfetti.releaseWarmup();
     _bingoExpirationTimer?.cancel();
-    _subscriptionExpirationTimer?.cancel();
+    unawaited(_subscriptionClock?.cancel());
     unawaited(_bingoStoriesSubscription?.cancel());
     unawaited(_subscriptionReminderSubscription?.cancel());
     unawaited(_supportConversationSubscription?.cancel());
@@ -310,49 +307,29 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
     );
   }
 
-  void _updateSubscriptionExpiration(
-    DateTime? expiration, {
-    bool rebuild = true,
-  }) {
-    final expirationChanged = _latestSubscriptionExpiration != expiration;
+  void _updateSubscriptionExpiration(DateTime? expiration) {
+    if (_latestSubscriptionExpiration == expiration) return;
     _latestSubscriptionExpiration = expiration;
-    _subscriptionExpirationTimer?.cancel();
-
-    if (expirationChanged) {
-      _subscriptionReminderHandled = false;
-    }
-    if (rebuild) {
+    _subscriptionReminderHandled = false;
+    unawaited(_subscriptionClock?.cancel());
+    _subscriptionClock = VipClock.instance.watch(expiration).listen((_) {
+      if (!mounted) return;
       safeSetState(() {});
-    }
-
-    final timeUntilExpiration = expiration?.difference(getCurrentTimestamp);
-    if (timeUntilExpiration != null && timeUntilExpiration > Duration.zero) {
-      final refreshDelay = timeUntilExpiration > const Duration(days: 1)
-          ? const Duration(days: 1)
-          : timeUntilExpiration;
-      _subscriptionExpirationTimer = Timer(refreshDelay, () {
-        if (!mounted) {
-          return;
-        }
-        safeSetState(() {});
-        unawaited(_maybeShowSubscriptionExpirationReminder());
-        _updateSubscriptionExpiration(
-          _latestSubscriptionExpiration,
-          rebuild: false,
-        );
-      });
-    }
+      unawaited(_maybeShowSubscriptionExpirationReminder());
+    });
   }
 
   Future<void> _maybeShowSubscriptionExpirationReminder() async {
     final expiration = _latestSubscriptionExpiration;
+    final now = VipClock.instance.now;
     if (!mounted ||
+        now == null ||
         !_homeDialogsReady ||
         _subscriptionReminderHandled ||
         expiration == null ||
         !shouldShowSubscriptionExpirationReminder(
           expiration: expiration,
-          now: getCurrentTimestamp,
+          now: now,
         )) {
       return;
     }
@@ -533,6 +510,7 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     context.watch<FFAppState>();
 
+    final vipNow = VipClock.instance.now;
     return HomePageScaffold(
       scaffoldKey: scaffoldKey,
       inTabShell: widget.inTabShell,
@@ -550,10 +528,11 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
         },
       ),
       sections: [
-        if (isSubscriptionExpired(
-          expiration: _latestSubscriptionExpiration,
-          now: getCurrentTimestamp,
-        ))
+        if (vipNow != null &&
+            isSubscriptionExpired(
+              expiration: _latestSubscriptionExpiration,
+              now: vipNow,
+            ))
           ExpiredSubscriptionCard(
             onRenew: () {
               logFirebaseEvent(
@@ -563,6 +542,7 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
             },
           ),
         HomeFeatureSection(
+          key: const ValueKey('home-features'),
           stories: _buildStoriesRail(context),
           onViewResults: () {
             logFirebaseEvent('HOME_VIEW_RESULTS_ON_TAP');

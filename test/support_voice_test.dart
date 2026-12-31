@@ -42,6 +42,10 @@ class FakeVoiceRecorder implements SupportVoiceRecorder {
 }
 
 class FakeAudioPlayer extends Fake implements AudioPlayer {
+  final volumes = <double>[];
+  @override
+  Future<void> setVolume(double volume) async => volumes.add(volume);
+
   final positions = StreamController<Duration>.broadcast();
   final completions = StreamController<void>.broadcast();
   int plays = 0, pauses = 0, disposals = 0;
@@ -332,6 +336,172 @@ void main() {
     expect(first.disposals, 1);
     expect(second.disposals, 1);
   });
+  testWidgets('autoplay waits for visibility and respects manual pause',
+      (tester) async {
+    final player = FakeAudioPlayer();
+    int loads = 0;
+    Future<void> show(
+        {bool visible = true, bool muted = false, bool held = false}) async {
+      await tester.pumpWidget(localizedApp(
+          locale: const Locale('fr'),
+          brightness: Brightness.dark,
+          child: TickerMode(
+              enabled: visible,
+              child: SupportAudioPlayer(
+                  autoplay: true,
+                  muted: muted,
+                  held: held,
+                  playerFactory: () => player,
+                  load: () async {
+                    loads++;
+                    return SupportAudio.fromPcm(Uint8List(16000));
+                  }))));
+      await tester.pumpAndSettle();
+    }
+
+    await show(visible: false);
+    await show(held: true);
+    expect(loads, 0);
+    await show();
+    expect(player.plays, 1);
+    await tester.tap(find.byKey(const ValueKey('support-audio-play')));
+    await tester.pumpAndSettle();
+    expect(player.pauses, 1);
+    await show(muted: true);
+    await show();
+    expect(player.plays, 1);
+    expect(loads, 1);
+  });
+
+  testWidgets('muting or leaving during a download prevents a late start',
+      (tester) async {
+    final player = FakeAudioPlayer();
+    final download = Completer<SupportAudio>();
+    final next = Completer<SupportAudio>();
+    int loads = 0;
+    Future<void> show(Completer<SupportAudio> file,
+        {bool muted = false}) async {
+      await tester.pumpWidget(localizedApp(
+          locale: const Locale('fr'),
+          brightness: Brightness.dark,
+          child: SupportAudioPlayer(
+              key: ObjectKey(file),
+              autoplay: true,
+              muted: muted,
+              playerFactory: () => player,
+              load: () {
+                loads++;
+                return file.future;
+              })));
+      await tester.pump();
+    }
+
+    await show(download);
+    expect(loads, 1);
+    await show(download, muted: true);
+    download.complete(SupportAudio.fromPcm(Uint8List(16000)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(player.plays, 0);
+    await show(download);
+    await tester.pumpAndSettle();
+    expect(player.plays, 1);
+    expect(loads, 1);
+    await show(next);
+    expect(loads, 2);
+    expect(player.disposals, 1);
+    await tester.pumpWidget(const SizedBox());
+    next.complete(SupportAudio.fromPcm(Uint8List(16000)));
+    await tester.pumpAndSettle();
+    expect(player.plays, 1);
+    expect(SupportAudioPlayer.active.value, isNull);
+  });
+
+  testWidgets('a muted story tracks its exact duration through hold and pause',
+      (tester) async {
+    final player = FakeAudioPlayer();
+    final progress = <double>[];
+    var reads = 0;
+    Future<void> show({bool muted = true, bool held = false}) async {
+      await tester.pumpWidget(localizedApp(
+          locale: const Locale('fr'),
+          brightness: Brightness.light,
+          child: SupportAudioPlayer(
+              autoplay: true,
+              muted: muted,
+              held: held,
+              durationMs: 2400,
+              onProgress: progress.add,
+              playerFactory: () => player,
+              load: () async {
+                reads++;
+                return SupportAudio.fromPcm(Uint8List(38400));
+              })));
+      await tester.pump();
+    }
+
+    await show();
+    await tester.pump(const Duration(milliseconds: 1200));
+    expect(progress.last, closeTo(.5, .001));
+    expect(find.text('0:01 / 0:02'), findsOneWidget);
+    await show(held: true);
+    await tester.pump(const Duration(seconds: 3));
+    expect(progress.last, closeTo(.5, .001));
+    await show();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(progress.last, closeTo(.75, .001));
+    final button = find.byKey(const ValueKey('support-audio-play'));
+    await tester.tap(button);
+    await tester.pump();
+    await show(muted: false);
+    await tester.pump(const Duration(seconds: 3));
+    expect(progress.last, closeTo(.75, .001));
+    expect(reads, 0);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    expect(player.seeks, [const Duration(milliseconds: 1800)]);
+    expect(player.plays, 1);
+    await tester.pump(const Duration(seconds: 2));
+    expect(progress, isNot(contains(1)));
+    player.completions.add(null);
+    await tester.pump();
+    expect(progress.where((value) => value == 1), hasLength(1));
+  });
+
+  testWidgets('muting a manually started player preserves playback position',
+      (tester) async {
+    final player = FakeAudioPlayer();
+    final progress = <double>[];
+    Future<void> show(bool muted) async {
+      await tester.pumpWidget(localizedApp(
+          locale: const Locale('fr'),
+          brightness: Brightness.dark,
+          child: SupportAudioPlayer(
+              muted: muted,
+              onProgress: progress.add,
+              playerFactory: () => player,
+              load: () async => SupportAudio.fromPcm(Uint8List(16000)))));
+      await tester.pumpAndSettle();
+    }
+
+    await show(true);
+    expect(player.sources, 0);
+    await tester.tap(find.byKey(const ValueKey('support-audio-play')));
+    await tester.pumpAndSettle();
+    expect(player.volumes, [0.0]);
+    player.positions.add(const Duration(milliseconds: 500));
+    await tester.pump();
+    await show(false);
+    await show(true);
+    expect(player.volumes, [0.0, 1.0, 0.0]);
+    expect(progress.last, .5);
+    expect(player.plays, 1);
+    expect(player.pauses, 0);
+    expect(player.sources, 1);
+    expect(player.seeks, isEmpty);
+  });
+
   testWidgets('holding a story resumes only an already playing voice',
       (tester) async {
     final player = FakeAudioPlayer();

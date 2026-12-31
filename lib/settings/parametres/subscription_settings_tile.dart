@@ -1,5 +1,6 @@
 import 'settings_tile.dart';
 import '/flutter_flow/flutter_flow_util.dart';
+import '/services/vip_clock.dart';
 import 'package:flutter/material.dart';
 
 class SubscriptionSettingsTile extends StatelessWidget {
@@ -12,9 +13,9 @@ class SubscriptionSettingsTile extends StatelessWidget {
   final DateTime? expiration;
   final VoidCallback onTap;
 
-  String _statusText(BuildContext context, DateTime expiration) {
+  String _statusText(BuildContext context, DateTime expiration, DateTime now) {
     final localizations = FFLocalizations.of(context);
-    if (expiration <= getCurrentTimestamp) {
+    if (!expiration.isAfter(now)) {
       return localizations.getVariableText(
         frText: 'Votre abonnement est expiré',
         enText: 'Your subscription has expired',
@@ -35,11 +36,16 @@ class SubscriptionSettingsTile extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => SettingsTile(
-        tileKey: const ValueKey('subscription-settings-menu'),
-        icon: Icons.workspace_premium_outlined,
-        title: FFLocalizations.of(context).getText('eywbwq85'),
-        detail: expiration == null ? null : _statusText(context, expiration!),
-        onTap: onTap,
+  Widget build(BuildContext context) => VipTimeBuilder(
+        expiration: expiration,
+        builder: (context, now) => SettingsTile(
+          tileKey: const ValueKey('subscription-settings-menu'),
+          icon: Icons.workspace_premium_outlined,
+          title: FFLocalizations.of(context).getText('eywbwq85'),
+          detail: expiration == null || now == null
+              ? null
+              : _statusText(context, expiration!, now),
+          onTap: onTap,
+        ),
       );
 }
