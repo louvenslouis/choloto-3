@@ -2,12 +2,14 @@ import 'package:choloto/auth/base_auth_user_provider.dart';
 import 'package:choloto/flutter_flow/nav/nav.dart';
 import 'package:choloto/community/community_story_composer.dart';
 import 'package:choloto/community/community_story_service.dart';
+import 'package:choloto/community/community_visibility.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/flutter_flow_widgets.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 
 class _Member extends Fake implements BaseAuthUser {
   @override
@@ -40,6 +42,42 @@ class _RetryPublication extends Fake implements CommunityStoryService {
 }
 
 void main() {
+  testWidgets('turning Community off dismisses the composer without publishing',
+      (tester) async {
+    final previous = AppStateNotifier.instance.user;
+    AppStateNotifier.instance.user = _Member();
+    addTearDown(() => AppStateNotifier.instance.user = previous);
+    final service = _RetryPublication();
+    final visibility = ValueNotifier(CommunityVisibility.enabled);
+    addTearDown(visibility.dispose);
+    await tester.pumpWidget(ValueListenableBuilder(
+      valueListenable: visibility,
+      builder: (_, value, child) => Provider.value(value: value, child: child),
+      child: MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: const [Locale('en')],
+        localizationsDelegates: const [FFLocalizationsDelegate()],
+        home: Builder(
+            builder: (context) => Scaffold(
+                  body: TextButton(
+                    onPressed: () =>
+                        showCommunityStoryComposer(context, service: service),
+                    child: const Text('Open'),
+                  ),
+                )),
+      ),
+    ));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final input = find.byKey(const ValueKey('community-post-input'));
+    await tester.enterText(input, 'Draft');
+    visibility.value = CommunityVisibility.disabled;
+    await tester.pumpAndSettle();
+    expect(input, findsNothing);
+    expect(find.text('Open').hitTestable(), findsOneWidget);
+    expect(service.attempts, isEmpty);
+  });
+
   testWidgets('the open editor discards the status at its original expiry',
       (tester) async {
     final previous = AppStateNotifier.instance.user;

@@ -2474,5 +2474,59 @@ for (const path of ['posterShares', 'posterVisits', 'posterLinks', 'posterDevice
 }
 console.log('Poster tracking access checks passed.');
 
+// The switch controls the app UI. Older clients still use the same feed APIs
+// when it is off, as exercised by checkCommunityDirect below.
+{
+  const path = 'communitySettings/config';
+  const save = (token, fields, target = path) =>
+    firestoreRequest(target, {method: 'PATCH', token, fields});
+  const on = {enabled: boolValue(true)};
+  const off = {enabled: boolValue(false)};
+  const readers = [undefined, anonymousGuest.token, owner.token, other.token, admin.token];
+  for (const token of readers) {
+    expectStatus(await firestoreRequest(path, {token}), 404, 'missing Community switch is readable');
+    expectStatus(await save(token, off), 403, 'ordinary or unverified users cannot create the switch');
+  }
+
+  // Refresh real emulator tokens after granting each supported admin role.
+  async function grantRole(user, properties) {
+    const result = await fetch(
+      `http://${authHost}/identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts:update`,
+      {
+        method: 'POST',
+        headers: {'content-type': 'application/json', authorization: 'Bearer owner'},
+        body: JSON.stringify({localId: user.uid, ...properties}),
+      },
+    );
+    assert.equal(result.status, 200, await result.text());
+    return (await signInTestUser(user.email)).token;
+  }
+  const verified = await grantRole(admin, {emailVerified: true});
+  const claimed = await grantRole(await createTestUser('community-admin'), {
+    customAttributes: JSON.stringify({admin: true}),
+  });
+  expectStatus(await firestoreRequest(path, {token: verified}), 404, 'initial dashboard read');
+  expectStatus(await save(verified, {enabled: stringValue('false')}), 403, 'switch must be boolean');
+  expectStatus(await save(verified, off), 200, 'verified admin disables Community');
+  for (const token of readers) {
+    const result = await firestoreRequest(path, {token});
+    expectStatus(result, 200, 'public Community switch read');
+    assert.deepEqual(JSON.parse(result.body).fields, off);
+    expectStatus(await save(token, on), 403, 'non-moderator cannot update the switch');
+  }
+  for (const token of [undefined, verified]) {
+    expectStatus(await firestoreRequest('communitySettings', {token}), 403, 'switch list denied');
+    expectStatus(await firestoreRequest('communitySettings/other', {token}), 403, 'only config is public');
+    expectStatus(await firestoreRequest(path, {token, method: 'DELETE'}), 403, 'switch deletion denied');
+  }
+  expectStatus(await save(verified, on, 'communitySettings/other'), 403, 'only config is writable');
+  expectStatus(await save(verified, {}), 403, 'switch field is required');
+  expectStatus(await save(verified, {...on, extra: boolValue(true)}), 403, 'no extra switch fields');
+  expectStatus(await save(claimed, on), 200, 'admin claim enables Community');
+  assert.deepEqual(JSON.parse((await firestoreRequest(path)).body).fields, on);
+  expectStatus(await save(verified, off), 200, 'verified admin disables Community again');
+}
+console.log('Community visibility switch checks passed.');
+
 const {checkCommunityDirect} = await import('./community_direct_rules.mjs');
 await checkCommunityDirect({projectId,owner,other,anonymousGuest,admin,firestoreRequest,firestoreCommit,expectStatus});

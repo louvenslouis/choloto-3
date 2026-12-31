@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 
 import '/backend/schema/prediction_record.dart';
 import '/services/vip_clock.dart';
+import '/services/voice_screen_lock.dart';
 
 /// Only this small descriptor travels with the latest prediction and history.
 class VipAudioInfo {
@@ -159,6 +160,7 @@ class VipAudioController extends ChangeNotifier {
 
   void _emit() {
     if (_disposed) return;
+    VoiceScreenLock.instance.setPlaying(this, playing);
     section.value = playing ? _clip?.sectionAt(positionMs) : null;
     notifyListeners();
   }
@@ -280,6 +282,7 @@ class VipAudioController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    VoiceScreenLock.instance.setPlaying(this, false);
     if (_active == this) _active = null;
     unawaited(_expiry?.cancel());
     _release();

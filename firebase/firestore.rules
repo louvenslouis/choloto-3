@@ -868,6 +868,13 @@ service cloud.firestore {
       // The composer counts Unicode code points, including an emoji as one.
       return data.text is string && data.text.matches(lengthPattern) && data.text.matches('(?s).*[^\\s].*');
     }
+    // UI visibility only. Existing clients retain their feed permissions.
+    match /communitySettings/config {
+      allow get: if true;
+      allow create, update: if communityAdmin() &&
+        request.resource.data.keys().hasOnly(['enabled']) &&
+        request.resource.data.get('enabled', null) is bool;
+    }
     match /communityFeed/{post} {
       function root() { return /databases/$(database)/documents/communityFeed/$(post); }
       function archive() {

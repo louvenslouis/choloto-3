@@ -17,6 +17,7 @@ import '/support/support_text.dart';
 import '/support/support_voice_recorder.dart';
 import 'community_media_preparation.dart';
 import 'community_story_media.dart';
+import 'community_visibility.dart';
 import 'community_writing_access.dart';
 import 'community_story_service.dart';
 import 'community_story_messages.dart';
@@ -49,12 +50,18 @@ Future<CommunityPost?> showCommunityStoryEditor(
       borderRadius: BorderRadius.vertical(
           top: Radius.circular(theme.designToken.radius.lg)),
     ),
-    builder: (_) => CommunityWritingAccess(
-      child: _CommunityStoryComposer(
-          original: original,
-          pickImage: pickImage,
-          recorderFactory: recorderFactory,
-          service: service ?? CommunityStoryService.instance),
+    builder: (sheet) => CommunityVisibilityGate(
+      onDisabled: () {
+        final route = ModalRoute.of(sheet);
+        if (route?.isCurrent == true) Navigator.pop(sheet);
+      },
+      child: CommunityWritingAccess(
+        child: _CommunityStoryComposer(
+            original: original,
+            pickImage: pickImage,
+            recorderFactory: recorderFactory,
+            service: service ?? CommunityStoryService.instance),
+      ),
     ),
   );
 }

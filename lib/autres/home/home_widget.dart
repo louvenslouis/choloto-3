@@ -8,6 +8,7 @@ import '/autres/bingo/bingo/bingo_screen_confetti.dart';
 import '/backend/backend.dart';
 import '/community/community_story_composer.dart';
 import '/community/community_story_link.dart';
+import '/community/community_visibility.dart';
 import '/components/home_feature_section.dart';
 import '/components/home_header_actions.dart';
 import '/components/home_page_scaffold.dart';
@@ -442,13 +443,21 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
     }
   }
 
-  Widget _buildStoriesRail(BuildContext context) {
+  Widget? _buildStoriesRail(BuildContext context) {
+    final enabled =
+        context.watch<CommunityVisibility>() == CommunityVisibility.enabled;
     final statusCount = FFAppState().activeBingoStories.fold<int>(0,
         (total, bingo) => total + bingoStatusResults(bingo.dataStack).length);
-    return HomeStoriesRail(
+    final rail = HomeStoriesRail(
+      communityEnabled: enabled,
       onPublish: () async {
         final id = await showCommunityStoryComposer(context);
-        if (id == null || !context.mounted) return;
+        if (id == null ||
+            !context.mounted ||
+            context.read<CommunityVisibility>() !=
+                CommunityVisibility.enabled) {
+          return;
+        }
         await context
             .pushNamed(communityStoryRouteName, queryParameters: {'story': id});
       },
@@ -504,6 +513,7 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
           ),
       ],
     );
+    return rail.hasContent ? rail : null;
   }
 
   @override

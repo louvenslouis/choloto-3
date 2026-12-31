@@ -31,6 +31,7 @@ import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
 
 import 'support_voice_test.dart' show FakeAudioPlayer, FakeVoiceRecorder;
 import 'support/username_fixture.dart';
+import 'support/voice_screen_lock_fixture.dart';
 
 class _Fonts extends Fake implements AssetManifest {
   @override
@@ -266,9 +267,11 @@ void main() {
           lockDuringTouch ? 'screen lock during a touch' : 'background';
       testWidgets('$interruption holds the story until resumed (muted: $muted)',
           (tester) async {
+        final screen = recordVoiceScreenLock();
         final player = FakeAudioPlayer();
         final service = _Stories(tester.binding.clock.now, image);
         await openVoice(tester, player, service, muted: muted);
+        expect(screen, muted ? isEmpty : [true]);
         double progress() => tester
             .widget<StoryViewerShell>(find.byType(StoryViewerShell))
             .progressAnimation
@@ -294,11 +297,13 @@ void main() {
         await tester.pump(const Duration(seconds: 2));
         expect(progress(), closeTo(.3, .01));
         expect(player.pauses, muted ? 0 : 1);
+        expect(screen, muted ? isEmpty : [true, false]);
         expect(player.plays, muted ? 0 : 1);
         lifecycle(AppLifecycleState.resumed);
         await tester.pump();
         await tester.pump();
         expect(player.plays, muted ? 0 : 2);
+        expect(screen, muted ? isEmpty : [true, false, true]);
         expect(progress(), closeTo(.3, .01));
         if (!muted) player.positions.add(const Duration(milliseconds: 500));
         await tester.pump(const Duration(milliseconds: 200));
@@ -316,10 +321,31 @@ void main() {
         expect(player.sources, muted ? 0 : 1);
         expect(player.seeks, isEmpty);
         expect(service.reads, muted ? isEmpty : ['voice']);
+        expect(screen, muted ? isEmpty : [true, false, true, false]);
         await tester.pumpWidget(const SizedBox());
       });
     }
   }
+
+  testWidgets('muting, unmuting and leaving a playing story control the screen',
+      (tester) async {
+    final screen = recordVoiceScreenLock();
+    final player = FakeAudioPlayer();
+    final service = _Stories(tester.binding.clock.now, image);
+    await openVoice(tester, player, service, muted: false);
+    expect(screen, [true]);
+    final sound = find.byKey(const ValueKey('story-sound-toggle'));
+    await tester.tap(sound);
+    await tester.pumpAndSettle();
+    expect(screen, [true, false]);
+    await tester.tap(sound);
+    await tester.pumpAndSettle();
+    expect(screen, [true, false, true]);
+    expect(service.reads, ['voice']);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(screen, [true, false, true, false]);
+  });
 
   testWidgets('a voice that expired in the background stays stopped',
       (tester) async {

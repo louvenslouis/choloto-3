@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '/components/choloto_loader.dart';
 import '/flutter_flow/flutter_flow_icon_button.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
+import '/services/voice_screen_lock.dart';
 import 'support_audio.dart';
 import 'support_text.dart';
 
@@ -19,6 +20,7 @@ class SupportAudioPlayer extends StatefulWidget {
       this.durationMs,
       this.highlightPlay = false,
       this.autoplay = false,
+      this.keepScreenOn = false,
       this.muted = false,
       this.held = false,
       this.playbackHeld,
@@ -34,6 +36,7 @@ class SupportAudioPlayer extends StatefulWidget {
 
   /// Start once when the story becomes visible, including in silent mode.
   final bool autoplay;
+  final bool keepScreenOn;
   final bool muted;
   final bool held;
   final ValueListenable<bool>? playbackHeld;
@@ -67,6 +70,12 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
   Duration _position = Duration.zero;
   Duration get _duration =>
       Duration(milliseconds: _audio?.durationMs ?? widget.durationMs ?? 0);
+
+  void _setPlaying(bool playing) {
+    _playing = playing;
+    VoiceScreenLock.instance
+        .setPlaying(this, playing && widget.keepScreenOn && !widget.muted);
+  }
 
   @override
   void initState() {
@@ -126,7 +135,7 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
     }
     if (!widget.muted && _silent?.isAnimating == true) {
       _silent!.stop();
-      _playing = false;
+      _setPlaying(false);
       _playRequested = false;
     } else if (widget.muted &&
         !oldWidget.muted &&
@@ -138,6 +147,11 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
       _playRequested = false;
     }
     _syncHold();
+    if (_playing &&
+        (widget.muted != oldWidget.muted ||
+            widget.keepScreenOn != oldWidget.keepScreenOn)) {
+      _setPlaying(true);
+    }
     if (widget.muted != oldWidget.muted && _prepared) {
       unawaited(_player!.setVolume(widget.muted ? 0 : 1).catchError((Object _) {
         if (!mounted) return;
@@ -192,14 +206,14 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
     if (_playing) {
       _silent?.stop();
       unawaited(_player?.pause().catchError((Object _) {}));
-      if (mounted) setState(() => _playing = false);
+      if (mounted) setState(() => _setPlaying(false));
     }
   }
 
   void _complete() {
     if (!mounted) return;
     setState(() {
-      _playing = false;
+      _setPlaying(false);
       _completed = true;
       _position = Duration.zero;
     });
@@ -224,7 +238,7 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
         widget.onProgress?.call(progress);
       });
     setState(() {
-      _playing = true;
+      _setPlaying(true);
       _completed = false;
       _error = false;
     });
@@ -292,7 +306,7 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
             .add(player.eventStream.listen((_) {}, onError: (Object _) {
           if (mounted) {
             setState(() {
-              _playing = false;
+              _setPlaying(false);
               _prepared = false;
               _error = true;
               _loading = false;
@@ -343,13 +357,13 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
         await _player?.pause();
         return;
       }
-      setState(() => _playing = true);
+      if (!_completed && !_error) setState(() => _setPlaying(true));
     } catch (_) {
       _prepared = false;
       if (mounted) {
         setState(() {
           _error = true;
-          _playing = false;
+          _setPlaying(false);
         });
       }
     } finally {
@@ -358,6 +372,7 @@ class _SupportAudioPlayerState extends State<SupportAudioPlayer>
   }
 
   void _releasePlayer() {
+    _setPlaying(false);
     if (SupportAudioPlayer.active.value == this) {
       SupportAudioPlayer.active.value = null;
     }

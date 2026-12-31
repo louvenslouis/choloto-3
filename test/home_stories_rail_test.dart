@@ -39,6 +39,79 @@ Widget _app({
 }
 
 void main() {
+  testWidgets(
+      'Community switch removes both actions together and frees their slots',
+      (tester) async {
+    for (final width in [320.0, 1280.0]) {
+      tester.view.physicalSize = Size(width, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      for (final enabled in [true, false, true]) {
+        await tester.pumpWidget(_app(
+          locale: const Locale('fr'),
+          themeMode: ThemeMode.dark,
+          child: HomeStoriesRail(
+            communityEnabled: enabled,
+            loading: false,
+            loadFailed: false,
+            onPublish: () {},
+            onCommunity: () {},
+            onRetry: () {},
+            stories: [
+              BingoStoryButton(viewed: true, onTap: () {}),
+              YoutubeStoryButton(
+                  video: YoutubeItemStruct(title: 'CHOLOTO'),
+                  viewed: true,
+                  onTap: () {}),
+            ],
+          ),
+        ));
+        await tester.pumpAndSettle();
+        for (final id in ['community-add', 'community-story']) {
+          expect(find.byKey(ValueKey('$id-button')),
+              enabled ? findsOneWidget : findsNothing);
+        }
+        final bingo = find.byType(BingoStoryButton);
+        final youtube = find.byType(YoutubeStoryButton);
+        expect(bingo.hitTestable(), findsOneWidget);
+        expect(youtube.hitTestable(), findsOneWidget);
+        if (!enabled) {
+          expect(tester.getTopLeft(bingo).dx, 0);
+          expect(tester.getTopLeft(youtube).dx, tester.getTopRight(bingo).dx);
+        }
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
+  testWidgets(
+      'empty rail collapses with Community off but keeps retry and loading',
+      (tester) async {
+    for (final state in ['empty', 'loading', 'error']) {
+      final rail = HomeStoriesRail(
+        communityEnabled: false,
+        stories: const [],
+        loading: state == 'loading',
+        loadFailed: state == 'error',
+        onPublish: () {},
+        onCommunity: () {},
+        onRetry: () {},
+      );
+      await tester.pumpWidget(_app(
+          locale: const Locale('en'), themeMode: ThemeMode.light, child: rail));
+      expect(rail.hasContent, state != 'empty');
+      if (state == 'empty') {
+        expect(tester.getSize(find.byType(HomeStoriesRail)).height, 0);
+      } else {
+        expect(find.byKey(ValueKey('home-stories-$state')), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('community-add-button')), findsNothing);
+      expect(
+          find.byKey(const ValueKey('community-story-button')), findsNothing);
+    }
+  });
+
   testWidgets('unread rim glints once and pauses in a hidden tab',
       (tester) async {
     Widget scene({bool ticking = true, bool reduceMotion = false}) => _app(

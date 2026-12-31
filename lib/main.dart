@@ -11,6 +11,7 @@ import 'auth/firebase_auth/firebase_user_provider.dart';
 import 'auth/firebase_auth/auth_util.dart';
 
 import 'backend/firebase/firebase_config.dart';
+import 'community/community_visibility.dart';
 import 'components/home_header_actions.dart';
 import 'components/launch_logo.dart';
 import '/services/interface_sounds.dart';
@@ -62,7 +63,15 @@ Future<Widget> _prepareApplication() async {
 
   return ChangeNotifierProvider(
     create: (context) => appState,
-    child: MyApp(),
+    child: StreamProvider<CommunityVisibility>(
+      create: (_) => watchCommunityVisibility(),
+      initialData: CommunityVisibility.pending,
+      catchError: (_, error) {
+        debugPrint('Community visibility unavailable: $error');
+        return CommunityVisibility.disabled;
+      },
+      child: MyApp(),
+    ),
   );
 }
 

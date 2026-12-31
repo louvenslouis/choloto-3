@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'support_chat_view_test.dart' show localizedApp;
 import 'support/vip_clock_fixture.dart';
+import 'support/voice_screen_lock_fixture.dart';
 
 class _Player extends Fake implements AudioPlayer {
   final positions = StreamController<Duration>.broadcast();
@@ -153,6 +154,7 @@ void main() {
 
   testWidgets('server expiry stops playback and discards the prepared clip',
       (tester) async {
+    final screen = recordVoiceScreenLock();
     final server = DateTime.utc(2050);
     var ticks = Duration.zero;
     final recheck = Completer<DateTime>();
@@ -189,6 +191,7 @@ void main() {
     await tester.pump(ticks);
     expect(control.expired, isTrue);
     expect(control.playing, isFalse);
+    expect(screen, [true, false, true, false]);
     expect(player.disposals, 1);
     await control.toggle();
     expect(reads, 1);
@@ -197,6 +200,7 @@ void main() {
 
   test('a blocked first play retries on tap without a second download',
       () async {
+    final screen = recordVoiceScreenLock();
     final player = _Player()..requireGesture = true;
     var reads = 0;
     final audio = VipAudioController(
@@ -208,11 +212,37 @@ void main() {
         });
     await audio.toggle();
     expect(audio.error, isTrue);
+    expect(screen, isEmpty);
     player.requireGesture = false;
     await audio.toggle();
     expect(reads, 1);
     expect(audio.playing, isTrue);
+    expect(screen, [true]);
     audio.dispose();
+    await Future<void>.delayed(Duration.zero);
+    expect(screen, [true, false]);
+  });
+
+  test('VIP keeps the screen awake only while the clip plays', () async {
+    final screen = recordVoiceScreenLock();
+    final player = _Player();
+    final pending = Completer<VipAudioClip>();
+    final audio = VipAudioController(
+        info: _info, load: () => pending.future, playerFactory: () => player);
+    addTearDown(audio.dispose);
+    final start = audio.toggle();
+    expect(screen, isEmpty);
+    pending.complete(_clip);
+    await start;
+    player.positions.add(const Duration(seconds: 4));
+    await audio.seek(12000);
+    expect(screen, [true]);
+    audio.pause();
+    expect(screen, [true, false]);
+    await audio.toggle();
+    player.complete.add(null);
+    await Future<void>.delayed(Duration.zero);
+    expect(screen, [true, false, true, false]);
   });
 
   test('one clip at a time, retry on error, resume, seek and replay', () async {

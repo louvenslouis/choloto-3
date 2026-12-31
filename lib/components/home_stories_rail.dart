@@ -8,6 +8,7 @@ import 'home_story_bubble.dart';
 class HomeStoriesRail extends StatelessWidget {
   const HomeStoriesRail({
     super.key,
+    this.communityEnabled = true,
     required this.stories,
     required this.loading,
     required this.loadFailed,
@@ -16,6 +17,7 @@ class HomeStoriesRail extends StatelessWidget {
     required this.onCommunity,
   });
 
+  final bool communityEnabled;
   final List<Widget> stories;
   final bool loading;
   final bool loadFailed;
@@ -23,8 +25,12 @@ class HomeStoriesRail extends StatelessWidget {
   final VoidCallback onPublish;
   final VoidCallback onCommunity;
 
+  bool get hasContent =>
+      communityEnabled || stories.isNotEmpty || loading || loadFailed;
+
   @override
   Widget build(BuildContext context) {
+    if (!hasContent) return const SizedBox.shrink();
     final theme = FlutterFlowTheme.of(context);
     final tokens = theme.designToken;
     final strings = FFLocalizations.of(context);
@@ -35,23 +41,26 @@ class HomeStoriesRail extends StatelessWidget {
       width: double.infinity,
       height: slotWidth,
       child: LayoutBuilder(builder: (context, constraints) {
-        final otherSlots =
-            stories.length + 1 + (loading ? 1 : 0) + (loadFailed ? 1 : 0);
+        final otherSlots = stories.length +
+            (communityEnabled ? 1 : 0) +
+            (loading ? 1 : 0) +
+            (loadFailed ? 1 : 0);
         final addWidth = (constraints.maxWidth - slotWidth * otherSlots)
             .clamp(kMinInteractiveDimension, slotWidth);
-        final spread =
+        final spread = communityEnabled &&
             constraints.maxWidth - slotWidth * otherSlots - addWidth >= 0 &&
-                constraints.maxWidth < slotWidth * (otherSlots + 2);
+            constraints.maxWidth < slotWidth * (otherSlots + 2);
         final children = <Widget>[
-          Center(
-              child: HomeStoryBubble(
-            id: 'community-add',
-            faceDiameter: addWidth - tokens.spacing.xs * 2,
-            semanticLabel: strings.getText('community_add'),
-            onTap: onPublish,
-            child: Icon(Icons.add_rounded,
-                size: tokens.spacing.xl, color: theme.primary),
-          )),
+          if (communityEnabled)
+            Center(
+                child: HomeStoryBubble(
+              id: 'community-add',
+              faceDiameter: addWidth - tokens.spacing.xs * 2,
+              semanticLabel: strings.getText('community_add'),
+              onTap: onPublish,
+              child: Icon(Icons.add_rounded,
+                  size: tokens.spacing.xl, color: theme.primary),
+            )),
           ...stories,
           if (loading)
             HomeStoryBubble(
@@ -86,17 +95,18 @@ class HomeStoriesRail extends StatelessWidget {
                 ],
               ),
             ),
-          HomeStoryBubble(
-            id: 'community-story',
-            semanticLabel: strings.getText('community_title'),
-            onTap: onCommunity,
-            child: HomeStoryCover(
+          if (communityEnabled)
+            HomeStoryBubble(
               id: 'community-story',
-              label: strings.getText('community_title'),
-              illustration: const FractionallySizedBox(
-                  widthFactor: 1.15, child: CommunityStoryArtwork()),
+              semanticLabel: strings.getText('community_title'),
+              onTap: onCommunity,
+              child: HomeStoryCover(
+                id: 'community-story',
+                label: strings.getText('community_title'),
+                illustration: const FractionallySizedBox(
+                    widthFactor: 1.15, child: CommunityStoryArtwork()),
+              ),
             ),
-          ),
         ];
         return spread
             ? Row(

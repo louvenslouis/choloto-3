@@ -6,6 +6,7 @@ import 'package:choloto/tirages/tirages/tirages_widget.dart';
 import 'package:choloto/components/poster_share.dart';
 import 'package:choloto/community/community_story_link.dart';
 import 'package:choloto/community/community_story_viewer.dart';
+import 'package:choloto/community/community_visibility.dart';
 import 'package:choloto/autres/home/home_widget.dart';
 import 'package:choloto/services/interface_sounds.dart';
 import 'package:choloto/services/push_notification_service.dart';
@@ -241,7 +242,8 @@ void main() {
     final context = tester.element(find.byType(SizedBox));
     expect(await route.redirect!(context, state), isNull);
     final page = route.pageBuilder!(context, state) as MaterialPage;
-    final viewer = page.child as CommunityStoryViewer;
+    final visibilityGate = page.child as CommunityVisibilityGate;
+    final viewer = visibilityGate.child as CommunityStoryViewer;
     expect(viewer.initialStoryId, 'sample-story');
     expect(viewer.shareUri('sample-story'), link);
   });

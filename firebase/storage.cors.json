@@ -1,0 +1,22 @@
+[
+  {
+    "origin": [
+      "https://app.choloto.com",
+      "https://ladministrateur.choloto.com",
+      "https://choloto-6aa5b.web.app",
+      "https://choloto-6aa5b.firebaseapp.com",
+      "https://louvenslouis.github.io"
+    ],
+    "method": ["GET", "HEAD"],
+    "responseHeader": [
+      "Content-Type",
+      "Content-Length",
+      "Content-Range",
+      "Range",
+      "Authorization",
+      "X-Firebase-Storage-Version",
+      "X-Firebase-AppId"
+    ],
+    "maxAgeSeconds": 3600
+  }
+]

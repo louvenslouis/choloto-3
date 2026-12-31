@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'support_chat_view_test.dart' show localizedApp;
 import 'support/memory_firestore.dart';
+import 'support/voice_screen_lock_fixture.dart';
 
 class FakeVoiceRecorder implements SupportVoiceRecorder {
   int starts = 0, stops = 0, cancels = 0, disposals = 0;
@@ -278,6 +279,7 @@ void main() {
   });
   testWidgets('play/pause, progress, completion and single active audio',
       (tester) async {
+    final screen = recordVoiceScreenLock();
     final first = FakeAudioPlayer(), second = FakeAudioPlayer();
     final audio = SupportAudio.fromPcm(Uint8List(16000));
     await tester.pumpWidget(localizedApp(
@@ -336,6 +338,7 @@ void main() {
     await tester.pump();
     expect(first.disposals, 1);
     expect(second.disposals, 1);
+    expect(screen, isEmpty);
   });
   testWidgets('autoplay waits for visibility and respects manual pause',
       (tester) async {

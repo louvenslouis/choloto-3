@@ -97,6 +97,8 @@ La carte [BINGO du VIP](../lib/autres/bingo/bingo_card_v_i_p/bingo_card_v_i_p_wi
 
 ## Stories Communauté
 
+Depuis l’accueil du dashboard ou la page Modération, l’interrupteur « Communauté » commande à la fois le cercle « + » et la pastille « Communauté ». L’application écoute [un seul réglage](../lib/community/community_visibility.dart) dans `communitySettings/config`. Le fil est visible par défaut quand le serveur confirme l’absence du document. Avec `enabled` à `false`, les deux cercles disparaissent, le lecteur et l’éditeur se ferment et un lien partagé renvoie à l’accueil. Les autres stories et la durée de vie des publications restent inchangées.
+
 Les deux bulles en relief identifient le fil sur l’accueil et dans l’avatar cerclé d’or. L’en-tête affiche « Communauté » ou le nom rendu public par l’auteur. Le texte seul est centré directement sur le noir du lecteur, sans cadre ni décor. La photo reste entière et nette devant une copie floutée de la même image qui remplit le lecteur. Pour un vocal, le flou reprend la forme de l’onde sonore dès le chargement du fichier. Les légendes apparaissent sous le média. Les textes longs défilent au-dessus des commandes.
 
 Le partage doré transmet le lien du statut. Sous ce bouton, une barre saphir affiche « Commenter », « 1 commentaire » ou le nombre de commentaires au pluriel. Elle ouvre la discussion publique avec le champ de réponse en bas pour les membres connectés. Le clavier s’ouvre directement si la discussion est vide. À droite, le bouton rond en forme de cœur affiche les mentions J’aime dans une pastille et se remplit quand on aime le statut. [Commandes du lecteur](../lib/community/community_story_viewer.dart) · [Contenus](../lib/community/community_story_content.dart)

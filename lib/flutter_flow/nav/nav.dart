@@ -5,6 +5,7 @@ import '/croix/croix_history_widget.dart';
 import '/services/poster_tracking.dart';
 import '/community/community_story_link.dart';
 import '/community/community_story_viewer.dart';
+import '/community/community_visibility.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -183,17 +184,20 @@ GoRouter createRouter(AppStateNotifier appStateNotifier) => GoRouter(
           path: communityStoryPath,
           builder: (context, params) {
             final storyId = params.state.uri.queryParameters['story'];
-            return CommunityStoryViewer(
-              key: ValueKey(storyId),
-              initialStoryId: storyId,
-              shareUri: communityStoryShareUri,
-              onClose: () {
-                if (context.canPop()) {
-                  context.pop();
-                } else {
-                  context.goNamed(HomeWidget.routeName);
-                }
-              },
+            return CommunityVisibilityGate(
+              onDisabled: () => context.goNamed(HomeWidget.routeName),
+              child: CommunityStoryViewer(
+                key: ValueKey(storyId),
+                initialStoryId: storyId,
+                shareUri: communityStoryShareUri,
+                onClose: () {
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.goNamed(HomeWidget.routeName);
+                  }
+                },
+              ),
             );
           },
         ),

@@ -138,6 +138,7 @@ class _CommunityStoryMediaState extends State<CommunityStoryMedia> {
       SupportAudioPlayer player({bool muted = false}) => SupportAudioPlayer(
             highlightPlay: true,
             autoplay: reader,
+            keepScreenOn: reader,
             playerFactory: widget.playerFactory,
             muted: muted,
             durationMs: widget.durationMs,
