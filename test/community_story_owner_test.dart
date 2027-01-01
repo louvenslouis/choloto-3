@@ -68,7 +68,50 @@ class _Stories extends Fake implements CommunityStoryService {
   Future<void> deletePost(String id) async => text = null;
 }
 
+class _PagedStories extends _Stories {
+  final cursors = <String?>[];
+
+  @override
+  Future<CommunityPage<CommunityPost>> list({String? cursor}) async {
+    cursors.add(cursor);
+    if (cursor != null) return const CommunityPage(items: []);
+    return CommunityPage(
+      items: [for (var i = 0; i < 12; i++) (await get('story-$i'))!],
+      nextCursor: 'page-two',
+    );
+  }
+}
+
 void main() {
+  testWidgets('advance once at the end if the next page is no longer visible',
+      (tester) async {
+    final stories = _PagedStories();
+    var closed = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: DarkModeTheme().materialTheme,
+      locale: const Locale('en'),
+      supportedLocales: const [Locale('en')],
+      localizationsDelegates: const [FFLocalizationsDelegate()],
+      home: CommunityStoryViewer(
+        service: stories,
+        shareUri: Uri.parse,
+        onClose: () => closed++,
+      ),
+    ));
+    await tester.pump();
+    final next = find.byKey(const ValueKey('community-story-next-area'));
+    for (var i = 0; i < 11; i++) {
+      await tester.tapAt(tester.getCenter(next));
+      await tester.pump();
+    }
+    expect(stories.cursors, [null]);
+    expect(closed, 0);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pump();
+    expect(stories.cursors, [null, 'page-two']);
+    expect(closed, 1);
+  });
+
   testWidgets('undo and manage a hidden story even when no story is left',
       (tester) async {
     final stories = _Stories();

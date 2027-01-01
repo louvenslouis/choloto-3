@@ -263,6 +263,17 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
             .toList();
         if (advance && fresh.isNotEmpty) _index = _posts.length;
         _posts.addAll(fresh);
+        // The remaining stories may have been hidden or removed since the
+        // first page. Finish normal playback, but keep Undo after a hide.
+        if (advance &&
+            fresh.isEmpty &&
+            _cursor == null &&
+            !_busy &&
+            _active &&
+            _routeVisible &&
+            !_overlayOpen) {
+          _close();
+        }
       }
     } catch (error) {
       if (!mounted || generation != _generation) return;

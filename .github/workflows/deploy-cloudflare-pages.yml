@@ -40,6 +40,9 @@ jobs:
       - name: Add Cloudflare Pages metadata
         run: cp web/manifest.json build/web/
 
+      - name: Version public artwork
+        run: node tools/prepare_visual_cache.mjs build/web
+
       - name: Deploy to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

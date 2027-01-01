@@ -265,6 +265,78 @@ void main() {
     expect(post.remaining.inMilliseconds, inInclusiveRange(1, 10000));
   });
 
+  test('an expired 13th story stops paging, comments still use 30 plus one',
+      () async {
+    const now = '2026-05-01T12:00:00Z';
+    const expired = '2026-04-30T12:00:00Z';
+    final base = '${testEndpoint.path.substring(4)}/communityFeed';
+    final limits = <int>[];
+    final reads = <String>[];
+    final service = CommunityStoryService(
+      endpoint: testEndpoint,
+      memberToken: () async => null,
+      guestIdentity:
+          CommunityGuestIdentity(read: () async => null, write: (_) async {}),
+      client: MockClient((request) async {
+        final body = jsonDecode(request.body);
+        http.Response result(List rows) => http.Response(jsonEncode(rows), 200);
+        final query = body['structuredQuery'];
+        if (query != null) {
+          final stories =
+              query['from'].single['collectionId'] == 'communityFeed';
+          final limit = query['limit'] as int;
+          limits.add(limit);
+          if (query['startAt'] != null) return result([]);
+          return result([
+            for (var i = 0; i < limit; i++)
+              {
+                'readTime': now,
+                'document': {
+                  'name': '${stories ? base : '$base/$id/comments'}/${99 - i}',
+                  'updateTime': now,
+                  'fields': {
+                    'createdAt': {
+                      'timestampValue': i == limit - 1 ? expired : now
+                    },
+                    if (stories)
+                      'removed': {'booleanValue': i != 0}
+                    else
+                      'text': {'stringValue': 'Comment'},
+                  },
+                },
+              },
+          ]);
+        }
+        final name = body['documents'].single as String;
+        reads.add(name);
+        return result([
+          {
+            'readTime': now,
+            if (name == '$base/$id')
+              'found': {
+                'updateTime': now,
+                'fields': {
+                  'createdAt': {'timestampValue': now},
+                  'removed': {'booleanValue': false},
+                },
+              }
+            else
+              'missing': name,
+          },
+        ]);
+      }),
+    );
+    final stories = await service.list();
+    expect(stories.items, isEmpty);
+    expect(stories.nextCursor, isNull);
+    expect(reads, ['$base/99/body/post']);
+    expect(limits, [13]);
+    final comments = await service.comments(id);
+    expect(comments.items, hasLength(30));
+    expect(comments.nextCursor, '$now|70');
+    expect(limits, [13, 31]);
+  });
+
   test('a fully hidden page advances to the next author without guest writes',
       () async {
     const now = '2026-05-01T12:00:00Z';

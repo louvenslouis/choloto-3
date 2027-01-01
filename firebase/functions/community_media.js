@@ -139,11 +139,11 @@ function createCommunityMedia({firestore: db, bucket, auth, clock = Date.now}) {
       preconditionOpts: {ifGenerationMatch: 0},
     });
 
-    await db.runTransaction(async (tx) => {
-      if (await alreadyPublished(tx)) return;
+    const published = await db.runTransaction(async (tx) => {
+      if (await alreadyPublished(tx)) return false;
       const pending = await tx.get(job);
       const now = clock();
-      if (!pending.exists || pending.get("deleteAt").toMillis() <= now) unavailable();
+      if (!pending.exists || pending.get("abandoned") || pending.get("deleteAt").toMillis() <= now) unavailable();
       // Older clients only render text. A trailing space distinguishes the
       // placeholder from a real, trimmed caption with the same words.
       const language = req.get("Accept-Language");
@@ -154,8 +154,18 @@ function createCommunityMedia({firestore: db, bucket, auth, clock = Date.now}) {
         uid, originalHash, text: text || mediaFallback, mediaFallback, media, mediaId: job.id,
         ...(media === "voice" && {durationMs: Math.floor((bytes.length - 44) / 16)}),
       });
-      tx.update(job, {deleteAt: Timestamp.fromMillis(now + lifetime)});
+      // Published files follow body/post through the dashboard's normal purge.
+      tx.delete(job);
+      return true;
     });
+    if (published) {
+      try {
+        await cleanInterruptedUploads();
+      } catch (error) {
+        // A cleanup outage must not turn a committed post into a failed upload.
+        console.warn("Community upload cleanup deferred", error.code || error.name);
+      }
+    }
     return id;
   }
 
@@ -223,32 +233,39 @@ function createCommunityMedia({firestore: db, bucket, auth, clock = Date.now}) {
     await jobs.doc(mediaId).delete();
   }
 
-  async function purge(job) {
-    const {id, media} = job.data();
-    // Delete Storage first. A failure keeps the job available for the next run.
-    await file(id, job.id, media).delete({ignoreNotFound: true});
-    await db.runTransaction(async (tx) => {
-      const content = await tx.get(body(id));
-      // A discarded retry must never delete the winning post.
-      if (content.get("mediaId") === job.id) tx.delete(content.ref);
-      tx.delete(job.ref);
-    });
+  async function cleanInterruptedUploads() {
+    // Claim a bounded batch. Concurrent uploads cannot claim the same files,
+    // and an interrupted cleanup becomes eligible again on a later upload.
+    const abandoned = await db.runTransaction(async (tx) => {
+      const now = clock();
+      const page = await tx.get(jobs.where("deleteAt", "<=", Timestamp.fromMillis(now))
+        .orderBy("deleteAt").limit(4));
+      if (page.empty) return [];
+      const ids = [...new Set(page.docs.map(job => job.get("id")))];
+      const contents = await tx.getAll(...ids.map(body), {fieldMask: ["mediaId"]});
+      const winners = new Map(contents.map(doc => [doc.ref.parent.parent.id, doc.get("mediaId")]));
+      const stale = [];
+      for (const job of page.docs) {
+        // Older backends left a 24h job even on success. Retire only that
+        // marker. The dashboard and deleteCommunityMedia own the real file.
+        if (winners.get(job.get("id")) === job.id) {
+          tx.delete(job.ref);
+        } else {
+          tx.update(job.ref, {abandoned: true, deleteAt: Timestamp.fromMillis(now + 60000)});
+          stale.push(job);
+        }
+      }
+      return stale;
+    }, {maxAttempts: 2});
+    const results = await Promise.allSettled(abandoned.map(async (job) => {
+      const {id, media} = job.data();
+      await file(id, job.id, media).delete({ignoreNotFound: true});
+      await job.ref.delete();
+    }));
+    const failures = results.filter(result => result.status === "rejected").length;
+    if (failures) console.warn("Community upload deletions deferred", failures);
   }
-
-  async function sweep() {
-    const due = jobs.where("deleteAt", "<=", Timestamp.fromMillis(clock())).orderBy("deleteAt");
-    let cursor;
-    let failures = 0;
-    for (let i = 0; i < 20; i++) {
-      const page = await (cursor ? due.startAfter(cursor) : due).limit(20).get();
-      const results = await Promise.allSettled(page.docs.map(purge));
-      failures += results.filter((r) => r.status === "rejected").length;
-      if (page.size < 20) break;
-      cursor = page.docs.at(-1);
-    }
-    if (failures) throw new Error(`Community media deletions to retry: ${failures}`);
-  }
-  return {http, sweep, onDelete};
+  return {http, onDelete};
 }
 
 module.exports = {createCommunityMedia, mediaType};

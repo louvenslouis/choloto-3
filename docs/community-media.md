@@ -1,7 +1,7 @@
 # Médias de la communauté
 
 Le client continue à publier le texte seul dans Firestore. Les photos et les
-notes vocales utilisent trois fonctions Firebase dans `northamerica-northeast1`.
+notes vocales utilisent deux fonctions Firebase dans `northamerica-northeast1`.
 Ces fonctions et le bucket Firebase Storage privé doivent être disponibles avant
 la publication des clients. Aucun changement des règles de lecture du fil ou
 d’accès au bucket n’est nécessaire pour les médias.
@@ -16,11 +16,11 @@ d’accès au bucket n’est nécessaire pour les médias.
 2. `communityMedia` reçoit les octets par POST, contrôle le jeton Firebase,
    la suspension, le format et la taille. Chaque tentative possède son propre
    fichier sous `communityMedia/{post}/{mediaId}.jpg` ou `.wav`. Un document
-   privé `communityMediaExpiry/{mediaId}` précède l’envoi et permet de supprimer
-   un fichier abandonné au bout de dix minutes.
+   privé `communityMediaExpiry/{mediaId}` identifie chaque tentative avant le
+   transfert. Après dix minutes, un envoi inachevé peut être nettoyé.
 3. Après le transfert, une transaction vérifie à nouveau les droits et le reçu
    d’archivage. Elle associe le fichier à `communityFeed/{post}/body/post`,
-   crée l’entrée du fil et fixe l’échéance du nettoyage à 24 h. La même demande
+   crée l’entrée du fil et supprime le document de tentative. La même demande
    rejouée conserve le statut et son échéance. Les anciens clients affichent
    la légende ou le libellé de remplacement. Les réactions, commentaires,
    signalements et suppressions utilisent les chemins existants.
@@ -28,6 +28,32 @@ d’accès au bucket n’est nécessaire pour les médias.
    Il vérifie sa disponibilité avant de servir les octets aux lecteurs, invités
    compris. Le partage transmet le lien du statut. Le client ne reçoit aucun
    lien permanent vers le bucket.
+
+### Relecture sur le même appareil
+
+À la première ouverture d’une story, le lecteur regroupe les demandes du
+même fichier. L’auteur réutilise le JPEG ou le WAV qu’il vient de publier.
+La clé du cache dépend du lecteur, du serveur, du statut, de sa date de
+création et de son `mediaId`. Une modification de légende ou une réaction
+conserve cette clé et l’échéance initiale.
+
+Le client garde jusqu’à douze fichiers en mémoire et écrit une copie chiffrée
+en arrière-plan dans le dossier temporaire de l’application ou dans un espace
+Cache Storage distinct sur le Web. La clé de chiffrement dépend du `mediaId`
+fourni à la lecture du contenu autorisé. Le cache des visuels publics ne traite
+aucune requête de média Communauté. Une copie absente, corrompue ou évincée
+peut nécessiter un nouveau téléchargement. Si le stockage est indisponible,
+le cache en mémoire continue de fonctionner.
+
+Pour le premier affichage dans les deux secondes suivant la lecture du fil,
+le client réutilise la vérification du fil. Pour relire une copie depuis
+une page déjà ouverte, il demande uniquement `mediaId` et `media` au document
+`body/post`. Les règles Firestore contrôlent la visibilité. Un refus, une
+expiration ou une suppression invalide la copie. Si une vérification échoue
+faute de connexion, le lecteur attend une nouvelle tentative. Le client
+programme le nettoyage à l’échéance du statut et reprend ce nettoyage à la
+prochaine lecture Communauté horodatée par Firestore après une fermeture.
+Les anciens contenus sans `mediaId` conservent leur requête GET habituelle.
 
 ### Compatibilité des vocaux
 
@@ -47,16 +73,20 @@ ce mode. Les règles et le nettoyage des médias restent identiques.
 
 ## Expiration et suppression
 
-- Dès 24 h, les nouvelles lectures sont refusées. Cloud Scheduler lance
-  `expireCommunityMedia` chaque minute. La fonction supprime les fichiers
-  échus puis leur contenu Firestore et le document de nettoyage. Un échec
-  conserve la tâche pour le prochain passage.
-- Une suppression par l’auteur ou la modération déclenche
-  `deleteCommunityMedia` à la suppression du document de contenu. Le nettoyage
-  reste possible si le dashboard a déjà archivé ou supprimé le reste du statut.
-- Le dashboard conserve son traitement des autres sous-collections et des
-  statistiques anonymes. Les politiques de conservation et de restauration
-  du bucket sont indépendantes de la suppression de l’objet actif.
+- Après 24 h, le service refuse toute nouvelle lecture. À sa prochaine
+  ouverture ou reprise, le dashboard archive les statistiques puis supprime
+  la publication et ses sous-collections. La suppression de `body/post`
+  déclenche `deleteCommunityMedia`, qui efface le fichier dans Storage.
+  Un retrait par l’auteur ou la modération déclenche le même traitement.
+- Après chaque nouvelle publication de photo ou de vocal, `communityMedia`
+  traite jusqu’à quatre tentatives échues, en commençant par les plus anciennes.
+  Pour les documents des versions précédentes, le service conserve tout fichier
+  encore associé à une publication et retire uniquement l’ancienne tâche.
+  Il distingue les tentatives concurrentes grâce au `mediaId`.
+- Si une suppression échoue, la tentative reste disponible pour un nouvel
+  envoi après une minute. Sans nouvel envoi, les fichiers abandonnés restent
+  privés en attente de nettoyage. Aucun minuteur ne parcourt la collection.
+  Les politiques de conservation du bucket restent indépendantes.
 
 ## Vérification locale
 
@@ -70,6 +100,6 @@ firebase emulators:exec --only firestore,auth,storage,functions --project demo-c
   "node tests/community_media.mjs && cd .. && flutter test --no-pub --dart-define=COMMUNITY_EMULATOR=true --dart-define=COMMUNITY_MEDIA_EMULATOR=true test/community_story_emulator_test.dart -r expanded"
 ```
 
-La suite simule l’échéance et appelle directement le gestionnaire planifié.
-Elle vérifie la disparition du fichier dans Storage, y compris après un
-échec, sans attendre une journée ni utiliser la production.
+La suite simule l’expiration à 24 h, la suppression du contenu par le
+dashboard et un transfert interrompu. Elle vérifie la reprise de l’envoi,
+la conservation du bon fichier et le nettoyage par lots dans Storage.

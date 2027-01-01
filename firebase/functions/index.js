@@ -90,9 +90,6 @@ const communityMedia = createCommunityMedia({
 exports.communityMedia = functions.region("northamerica-northeast1")
   .runWith({timeoutSeconds: 60, maxInstances: 10})
   .https.onRequest(communityMedia.http);
-exports.expireCommunityMedia = functions.region("northamerica-northeast1")
-  .runWith({timeoutSeconds: 240, maxInstances: 1})
-  .pubsub.schedule("* * * * *").onRun(communityMedia.sweep);
 exports.deleteCommunityMedia = functions.region("northamerica-northeast1")
   .runWith({failurePolicy: true})
   .firestore.document("communityFeed/{post}/body/post").onDelete(communityMedia.onDelete);

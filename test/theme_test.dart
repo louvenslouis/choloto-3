@@ -108,6 +108,12 @@ void main() {
       }
     });
 
+    test('VIP background meets the navigation color below the floating actions',
+        () {
+      final tokens = DarkModeTheme().designToken;
+      expect(tokens.vip.memberBackground.colors.last, tokens.background.home);
+    });
+
     test('VIP casino materials retain readable text on dark surfaces', () {
       final theme = DarkModeTheme();
       final materials = theme.designToken.vip;

@@ -243,6 +243,8 @@ void main() {
           expect(shared.media, type);
           expect(await secondDevice.get(post.id), isNull);
           expect(await visitor.loadMedia(shared), orderedEquals(bytes));
+          expect(await visitor.loadMedia(shared), orderedEquals(bytes));
+          expect(await member.loadMedia(post), orderedEquals(bytes));
           expect((await visitor.setLiked(post.id, true)).media, type);
           final changed = await member.edit(post, 'Nouvo tèks');
           final cleared = await member.edit(changed, '');
@@ -250,6 +252,10 @@ void main() {
           expect(cleared.expiresAt, post.expiresAt);
           expect((await visitor.get(post.id))!.text, isEmpty);
           await member.deletePost(post.id);
+          // An old page still holds its post. Replaying must consult the
+          // active() rule even before the feed learns about the deletion.
+          await expectLater(visitor.loadMedia(shared),
+              throwsA(isA<CommunityStoryException>()));
           expect(await visitor.get(post.id), isNull);
           await expectLater(visitor.loadMedia(shared),
               throwsA(isA<CommunityStoryException>()));

@@ -50,7 +50,8 @@ class _CommunityDocument {
 /// Firestore's REST API returns readTime even for a missing document. Using
 /// that timestamp keeps expiry independent of the phone clock, including for guests.
 class _CommunityDb {
-  _CommunityDb(this.client, this.endpoint, this.token, this.guest);
+  _CommunityDb(this.client, this.endpoint, this.token, this.guest, this.cache);
+  final _CommunityMediaCache cache;
   final http.Client client;
   final Uri endpoint;
   final String? token;
@@ -235,6 +236,7 @@ class _CommunityDb {
 
   DateTime Function() _clock(String time, Stopwatch travel) {
     final base = DateTime.parse(time).add(travel.elapsed);
+    cache.startCleanup(base);
     final received = DateTime.now().toUtc();
     final elapsed = Stopwatch()..start();
     return () {
@@ -308,6 +310,11 @@ class _CommunityDb {
         'limit': pageSize + 1
       }
     }) as List;
+    if (result.isNotEmpty &&
+        result.first['document'] == null &&
+        result.first['readTime'] is String) {
+      cache.startCleanup(DateTime.parse(result.first['readTime']));
+    }
     final docs = <_CommunityDocument>[
       for (final row in result)
         if (row['document'] != null)
@@ -317,11 +324,14 @@ class _CommunityDb {
               _clock(row['readTime'], timer))
     ];
     final items = docs.take(pageSize).toList();
+    // Stories are newest first. If the extra row has already expired at
+    // Firestore read time, every later page is also past its 24-hour window.
+    final hasNext = docs.length > pageSize &&
+        (path != 'communityFeed' || !docs.last.expired);
     return (
       docs: items,
-      cursor: docs.length > pageSize
-          ? '${items.last.data['createdAt']}|${items.last.id}'
-          : null
+      cursor:
+          hasNext ? '${items.last.data['createdAt']}|${items.last.id}' : null
     );
   }
 
@@ -351,26 +361,58 @@ class _CommunityDb {
         .toString());
   }
 
+  // A replay can come from a page opened before a removal or suspension.
+  // Check only the two immutable fields. As with the media GET, only the
+  // author uses credentials. Firestore's active() rule checks the parent.
+  Future<void> checkMedia(CommunityPost post) async {
+    final db =
+        post.isMine ? this : _CommunityDb(client, endpoint, null, guest, cache);
+    final path = root(post.id);
+    final body = await db.read('$path/body/post', fields: ['mediaId', 'media']);
+    if (!body.exists ||
+        body.media != post.media ||
+        body.data['mediaId'] != post._mediaRef!.id ||
+        !body.now().isBefore(post.expiresAt)) {
+      throw const CommunityStoryException('not-found');
+    }
+  }
+
   Future<CommunityPost?> loadPost(_CommunityDocument doc,
       {bool filterHidden = true}) async {
-    if (!doc.visibleTo(uid)) return null;
+    if (!doc.visibleTo(uid)) {
+      if (!doc.exists || doc.data['removed'] == true || doc.expired) {
+        cache.forget(doc.id);
+      }
+      return null;
+    }
     final path = doc.path;
     try {
       // Discard unavailable stories and hidden authors before asking for
       // the reader's reaction and both totals. The profile is shared per page.
+      final checkedAt = doc.now();
       final content = await Future.wait<Object>([
         read('$path/body/post'),
         if (filterHidden) _hidden,
       ]);
       final body = content.first as _CommunityDocument;
-      if (!body.exists || doc.expired) return null;
+      if (!body.exists || doc.expired) {
+        cache.forget(doc.id);
+        return null;
+      }
       final authorUid = body.data['uid'];
       final isMine = uid != null && authorUid == uid;
       ({String reader, String key})? author;
       if (!isMine && authorUid is String && authorUid.isNotEmpty) {
         final scope = await reader;
         final key = _digest(['community-author', scope, authorUid]);
-        if (filterHidden && (await _hidden).containsKey(key)) return null;
+        if (filterHidden) {
+          if ((await _hidden).containsKey(key)) {
+            cache.hiddenAuthors.add(key);
+            return null;
+          }
+          // A restoration on another device is reflected by this feed read.
+          cache.hiddenAuthors.remove(key);
+        }
         author = (reader: scope, key: key);
       }
       final voter = await actor(doc.id, 'likes');
@@ -383,10 +425,15 @@ class _CommunityDb {
             op: 'GREATER_THAN'),
       ]);
       if (doc.expired) return null;
+      final mediaId = body.data['mediaId'];
       return CommunityPost(
           id: doc.id,
           text: body.caption,
           media: body.media,
+          mediaRef:
+              body.media != null && mediaId is String && mediaId.isNotEmpty
+                  ? (reader: await reader, id: mediaId, checkedAt: checkedAt)
+                  : null,
           durationMs: int.tryParse(body.data['durationMs']?.toString() ?? ''),
           createdAt: doc.created,
           expiresAt: doc.expiry,

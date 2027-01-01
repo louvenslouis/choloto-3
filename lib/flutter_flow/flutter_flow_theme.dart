@@ -668,12 +668,8 @@ class FFVipMaterials {
   LinearGradient get memberBackground => LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [
-          canopy,
-          theme.designToken.background.home,
-          theme.primaryBackground,
-        ],
-        stops: const [0, .34, 1],
+        colors: [canopy, theme.designToken.background.home],
+        stops: const [0, .34],
       );
 
   LinearGradient get medallion => LinearGradient(

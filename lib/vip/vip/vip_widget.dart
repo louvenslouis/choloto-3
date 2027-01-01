@@ -224,7 +224,7 @@ class _VipWidgetState extends State<VipWidget> {
   }
 }
 
-class VipPageView extends StatelessWidget {
+class VipPageView extends StatefulWidget {
   const VipPageView({
     super.key,
     required this.content,
@@ -241,14 +241,65 @@ class VipPageView extends StatelessWidget {
   final VoidCallback onTip;
 
   @override
+  State<VipPageView> createState() => _VipPageViewState();
+}
+
+class _VipPageViewState extends State<VipPageView>
+    with SingleTickerProviderStateMixin {
+  late final _fold = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+  );
+  double _anchor = 0;
+  bool _stacked = false;
+  bool _reduceMotion = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion && _fold.isAnimating) _fold.value = _stacked ? 1 : 0;
+  }
+
+  @override
+  void dispose() {
+    _fold.dispose();
+    super.dispose();
+  }
+
+  void _trackScroll(ScrollMetrics metrics, double threshold) {
+    // Ignore overscroll bounce and tiny reversals of a finger or trackpad.
+    final offset =
+        metrics.pixels.clamp(metrics.minScrollExtent, metrics.maxScrollExtent);
+    if (_stacked) {
+      if (offset > _anchor) _anchor = offset;
+      if (offset > metrics.minScrollExtent && _anchor - offset < threshold) {
+        return;
+      }
+    } else {
+      if (offset < _anchor) _anchor = offset;
+      if (offset == metrics.minScrollExtent ||
+          (offset < metrics.maxScrollExtent && offset - _anchor < threshold)) {
+        return;
+      }
+    }
+    _anchor = offset;
+    _stacked = !_stacked;
+    if (_reduceMotion) {
+      _fold.value = _stacked ? 1 : 0;
+    } else if (_stacked) {
+      _fold.forward();
+    } else {
+      _fold.reverse();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final tokens = FlutterFlowTheme.of(context).designToken;
     final spacing = tokens.spacing;
     final wide = MediaQuery.sizeOf(context).width >= kBreakpointMedium;
     final gutter = wide ? spacing.lg : spacing.md;
-    // Keep all predictions above the two actions, even without a Bingo banner.
-    const actionsHeight =
-        VipFloatingActions.height + kFloatingActionButtonMargin;
     return Scaffold(
       backgroundColor: tokens.background.home,
       floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
@@ -260,18 +311,24 @@ class VipPageView extends StatelessWidget {
               maxWidth: HomePageScaffold.maxContentWidth + 2 * gutter),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: gutter),
-            child: VipFloatingActions(onHistory: onHistory, onTip: onTip),
+            child: AnimatedBuilder(
+              animation: _fold,
+              builder: (context, _) => VipFloatingActions(
+                progress: _fold.value,
+                onHistory: widget.onHistory,
+                onTip: widget.onTip,
+              ),
+            ),
           ),
         ),
       ),
       body: DecoratedBox(
         decoration: BoxDecoration(gradient: tokens.vip.memberBackground),
         child: SafeArea(
-          minimum: EdgeInsets.only(bottom: actionsHeight + spacing.sm),
+          bottom: false,
           child: SizedBox.expand(
-            child: SingleChildScrollView(
-              key: const PageStorageKey('vip-scroll'),
-              padding: EdgeInsets.only(bottom: spacing.md),
+            child: _scrollView(
+              spacing: spacing,
               child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
@@ -290,7 +347,7 @@ class VipPageView extends StatelessWidget {
                         ? spacing.xl - gutter
                         : wide
                             ? spacing.xl
-                            : bingo == null
+                            : widget.bingo == null
                                 ? spacing.xs
                                 : spacing.sm + spacing.xs;
                     return Flex(
@@ -303,13 +360,15 @@ class VipPageView extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                headerBuilder(gutter, split).vipEntrance(),
-                                if (bingo != null) ...[
+                                widget
+                                    .headerBuilder(gutter, split)
+                                    .vipEntrance(),
+                                if (widget.bingo != null) ...[
                                   SizedBox(height: spacing.md),
                                   Padding(
                                       padding: EdgeInsets.symmetric(
                                           horizontal: gutter),
-                                      child: bingo!),
+                                      child: widget.bingo!),
                                 ],
                               ],
                             )),
@@ -322,7 +381,7 @@ class VipPageView extends StatelessWidget {
                             child: Padding(
                               padding: EdgeInsets.fromLTRB(split ? 0 : gutter,
                                   split ? gutter : 0, gutter, 0),
-                              child: content,
+                              child: widget.content,
                             )),
                       ],
                     );
@@ -331,6 +390,38 @@ class VipPageView extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _scrollView({required FFSpacing spacing, required Widget child}) {
+    // Only the end of the list needs clearance. Keep the viewport full height
+    // while the two actions float over it, including during their transition.
+    final stackedHeight =
+        VipFloatingActions.height + VipFloatingActions.lift(1, spacing.sm);
+    final endPadding = MediaQuery.paddingOf(context).bottom +
+        kFloatingActionButtonMargin +
+        stackedHeight +
+        spacing.sm;
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (event) {
+        if (event.depth == 0 && event.metrics.extentBefore == 0) {
+          _trackScroll(event.metrics, spacing.md);
+        }
+        return false;
+      },
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification: (event) {
+          if (event.depth == 0 && event.metrics.axis == Axis.vertical) {
+            _trackScroll(event.metrics, spacing.md);
+          }
+          return false;
+        },
+        child: SingleChildScrollView(
+          key: const PageStorageKey('vip-scroll'),
+          padding: EdgeInsets.only(bottom: endPadding),
+          child: child,
         ),
       ),
     );

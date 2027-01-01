@@ -4,14 +4,20 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart'
+    show AesGcm, SecretBox, SecretKey;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '/services/public_username.dart';
+import '/support/support_audio.dart';
+import 'story_media_store.dart';
 
 part 'community_firestore.dart';
+part 'community_media_cache.dart';
 
 enum CommunityMedia {
   image('image/jpeg', 600000),
@@ -36,8 +42,10 @@ class CommunityPost {
     this.isMine = false,
     this.publicUsername,
     ({String reader, String key})? author,
+    ({String reader, String id, DateTime checkedAt})? mediaRef,
     DateTime Function() now = DateTime.now,
   })  : _author = author,
+        _mediaRef = mediaRef,
         _now = now;
 
   final String id;
@@ -53,6 +61,7 @@ class CommunityPost {
   final PublicUsername? publicUsername;
   // Scoped to this reader. No raw author UID leaves the Firestore adapter.
   final ({String reader, String key})? _author;
+  final ({String reader, String id, DateTime checkedAt})? _mediaRef;
   final DateTime Function() _now;
 
   bool get canHideAuthor => !isMine && _author != null;
@@ -206,11 +215,13 @@ class CommunityStoryService {
     http.Client? client,
     Uri? endpoint,
     Uri? mediaEndpoint,
+    StoryMediaStore? mediaStore,
     Future<String?> Function()? memberToken,
     CommunityGuestIdentity? guestIdentity,
   })  : _client = client ?? http.Client(),
         _endpoint = endpoint,
         _mediaEndpoint = mediaEndpoint,
+        _cache = _CommunityMediaCache(mediaStore ?? StoryMediaStore()),
         _memberToken = memberToken ?? _currentToken,
         _guest = guestIdentity ?? CommunityGuestIdentity();
 
@@ -223,6 +234,7 @@ class CommunityStoryService {
   final http.Client _client;
   final Uri? _endpoint;
   final Uri? _mediaEndpoint;
+  final _CommunityMediaCache _cache;
   Uri get _mediaUrl =>
       _mediaEndpoint ??
       Uri.https(
@@ -255,7 +267,7 @@ class CommunityStoryService {
     final endpoint = _endpoint ??
         Uri.https('firestore.googleapis.com',
             '/v1/projects/${Firebase.app().options.projectId}/databases/(default)/documents');
-    return _CommunityDb(_client, endpoint, token, _guest);
+    return _CommunityDb(_client, endpoint, token, _guest, _cache);
   }
 
   Future<void> checkWritingAccess() async {
@@ -303,6 +315,7 @@ class CommunityStoryService {
     }
     if (post.isExpired) throw const CommunityStoryException('not-found');
     await db.hideAuthor(author.key);
+    _cache.hiddenAuthors.add(author.key);
     return CommunityHiddenAuthor(reader: author.reader, key: author.key);
   }
 
@@ -328,6 +341,7 @@ class CommunityStoryService {
       throw const CommunityStoryException('permission-denied');
     }
     await db.restoreAuthors(authors.map((entry) => entry._key).toSet());
+    _cache.hiddenAuthors.removeAll(authors.map((entry) => entry._key));
   }
 
   Future<CommunityPost> publish(String value,
@@ -428,7 +442,12 @@ class CommunityStoryService {
     } on FormatException {
       throw const CommunityStoryException('unavailable');
     }
-    return db.requirePost(db.root(id));
+    final post = await db.requirePost(db.root(id));
+    // The endpoint saves the original JPEG or the decompressed WAV unchanged.
+    if (post._mediaRef != null && post.isMine && post.media == media) {
+      unawaited(_cache.remember(post, _mediaUrl, bytes));
+    }
+    return post;
   }
 
   Future<Uint8List> loadMedia(CommunityPost post) async {
@@ -436,11 +455,38 @@ class CommunityStoryService {
     if (type == null || post.isExpired) {
       throw const CommunityStoryException('not-found');
     }
+    final ref = post._mediaRef;
+    if (ref == null) {
+      // Legacy posts without a stable revision still use the original endpoint.
+      return _download(post, type, post.isMine ? await _memberToken() : null);
+    }
+    final db = await _session();
+    if (await db.reader != ref.reader ||
+        _cache.hiddenAuthors.contains(post._author?.key)) {
+      throw const CommunityStoryException('not-found');
+    }
+    final bytes = await _cache.load(post, _mediaUrl,
+        validate: () => db.checkMedia(post),
+        download: () => _download(post, type, post.isMine ? db.token : null));
+    // A download may have started before the viewer changed accounts. Check
+    // the live user locally, without requesting a second Firebase token.
+    final currentUid = _memberToken == _currentToken
+        ? FirebaseAuth.instance.currentUser?.uid
+        : (await _session()).uid;
+    if (currentUid != db.uid ||
+        post.isExpired ||
+        _cache.hiddenAuthors.contains(post._author?.key)) {
+      throw const CommunityStoryException('not-found');
+    }
+    return bytes;
+  }
+
+  Future<Uint8List> _download(
+      CommunityPost post, CommunityMedia type, String? token) async {
     final url = _mediaUrl.replace(queryParameters: {
       'id': post.id,
       if (type == CommunityMedia.voice) 'voice': 'gzip',
     });
-    final token = post.isMine ? await _memberToken() : null;
     final response = await _client.get(url, headers: {
       if (token != null) 'Authorization': 'Bearer $token',
     }).timeout(const Duration(seconds: 30));
@@ -487,7 +533,10 @@ class CommunityStoryService {
     final uid = db.member();
     final path = db.root(id);
     final row = await db.read(path);
-    if (!row.exists || row.data['removed'] == true) return;
+    if (!row.exists || row.data['removed'] == true) {
+      _cache.forget(id);
+      return;
+    }
     if ((await db.read('$path/body/post')).data['uid'] != uid) {
       throw const CommunityStoryException('permission-denied');
     }
@@ -495,6 +544,7 @@ class CommunityStoryService {
       db.patch(path, {'removed': true}),
       db.delete('$path/body/post')
     ]);
+    _cache.forget(id);
   }
 
   Future<CommunityPost> setLiked(String id, bool liked) async {

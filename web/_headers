@@ -1,8 +1,19 @@
+# The generated URL changes with the worker or any packaged visual.
+/visuals-*.js
+  Cache-Control: public, max-age=31536000, immutable
+
+# A browser without Cache Storage can still revalidate unchanged assets by ETag.
 /assets/assets/images/*
-  Cache-Control: public, max-age=86400
+  Cache-Control: public, no-cache
 
 /assets/assets/audios/bingo_fanfare.mp3
-  Cache-Control: public, max-age=86400
+  Cache-Control: public, no-cache
 
 /assets/assets/jsons/Confetti.json
-  Cache-Control: public, max-age=86400
+  Cache-Control: public, no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+/
+  Cache-Control: no-cache

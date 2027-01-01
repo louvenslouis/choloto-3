@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 
 const projectId = process.env.GCLOUD_PROJECT || 'demo-choloto';
 const firestoreHost = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
@@ -2544,6 +2545,85 @@ console.log('Poster tracking access checks passed.');
   const claimed = await grantRole(await createTestUser('community-admin'), {
     customAttributes: JSON.stringify({admin: true}),
   });
+  // The VIP and Bingo buttons are visible even before sign-in. The dashboard
+  // reads the same missing document before publishing its first revision.
+  {
+    const path = 'giftSettings/config';
+    const defaults = JSON.parse(readFileSync(
+      new URL('../../assets/jsons/gifts.json', import.meta.url), 'utf8'));
+    function encode(value) {
+      if (Array.isArray(value)) return {arrayValue: {values: value.map(encode)}};
+      if (typeof value === 'object') return mapValue(Object.fromEntries(
+        Object.entries(value).map(([k, v]) => [k, encode(v)])));
+      if (typeof value === 'number') return integerValue(value);
+      return typeof value === 'boolean' ? boolValue(value) : stringValue(value);
+    }
+    const fields = value => encode(value).mapValue.fields;
+    const botPath = 'support_bot/config';
+    const legacy = {enabled: true, revision: 1, greeting: 'Bonjou',
+      nodes: [{id: 'vip', parent: '', label: 'VIP', answer: 'VIP'}]};
+    const payments = {...legacy, revision: 2, paymentMethods: [
+      {id: 'moncash', name: 'MonCash', account: 'htg-test', currency: 'HTG',
+        enabled: true, recipient: 'Test', amountMinor: 29900, months: 1},
+      {id: 'usd-test', name: 'Zelle', account: 'gifts@example.invalid', currency: 'USD',
+        enabled: true, recipient: 'Test', amountMinor: 899, months: 1},
+    ]};
+    for (const token of [undefined, anonymousGuest.token, owner.token, other.token, verified]) {
+      expectStatus(await firestoreRequest(botPath, {token}), 404, 'missing payment config');
+      if (token !== verified) expectStatus(await save(token, fields(legacy), botPath), 403,
+        'cannot create payment config');
+    }
+    expectStatus(await save(verified, fields(legacy), botPath), 200, 'historical bot without payments');
+    expectStatus(await firestoreRequest(botPath), 200, 'read historical bot');
+    expectStatus(await save(verified, fields(payments), botPath), 200, 'publish shared payment methods');
+    const first = {...defaults, revision: 1};
+    const next = {...first, revision: 2, usd: {...first.usd, enabled: true,
+      paymentMethodId: 'usd-test'}};
+    const write = (token, value) => save(token, fields(value), path);
+    for (const token of [...readers, verified]) {
+      expectStatus(await firestoreRequest(path, {token}), 404, 'missing gifts are readable');
+      expectStatus(await firestoreRequest(botPath, {token}), 200, 'read shared payment settings');
+      if (token !== verified) expectStatus(await write(token, first), 403, 'cannot create gifts');
+    }
+    expectStatus(await write(verified, next), 403, 'first gift revision is one');
+    expectStatus(await write(verified, first), 200, 'publish initial gifts');
+    for (const token of readers) {
+      const read = await firestoreRequest(path, {token});
+      expectStatus(read, 200, 'read gift catalog');
+      assert.deepEqual(JSON.parse(read.body).fields, fields(first));
+      expectStatus(await write(token, next), 403, 'cannot redirect gifts');
+    }
+    for (const bad of [
+      first, {...next, extra: true}, {...next, gifts: next.gifts.slice(1)},
+      {...next, usd: {...next.usd, account: 'duplicate'}},
+      {...next, usd: {...next.usd, paymentMethodId: ''}},
+      {...next, usd: {...next.usd, paymentMethodId: 'bad/id'}},
+      {...next, htg: {...next.htg, minimumMinor: 0}},
+      {...next, customEnabled: false, gifts: next.gifts.map(g => ({...g, enabled: false}))},
+      {...next, htg: {...next.htg, enabled: false}, usd: first.usd},
+      ...[{htgMinor: 0}, {usdMinor: -1}, {art: 6}, {fr: ''}, {cr: ' '}, {en: 'x'.repeat(41)}]
+        .map(update => ({...next, gifts: next.gifts.map((g, i) => i === 5 ? {...g, ...update} : g)})),
+    ]) expectStatus(await write(verified, bad), 403, 'reject malformed or stale gifts');
+    expectStatus(await write(claimed, next), 200, 'admin activates configured USD gifts');
+    expectStatus(await write(verified, next), 403, 'stale editor cannot overwrite');
+    const updated = {...payments, revision: 3,
+      paymentMethods: payments.paymentMethods.map(m => ({...m, account: 'new-' + m.id}))};
+    expectStatus(await save(other.token, fields(updated), botPath), 403, 'foreign user cannot redirect');
+    expectStatus(await save(verified, fields(updated), botPath), 200, 'update account in one place');
+    for (const token of readers) {
+      const catalog = JSON.parse((await firestoreRequest(path, {token})).body).fields;
+      const bot = JSON.parse((await firestoreRequest(botPath, {token})).body).fields;
+      assert.deepEqual(catalog, fields(next));
+      assert.deepEqual(bot, fields(updated));
+    }
+    for (const token of [undefined, verified]) {
+      expectStatus(await firestoreRequest('giftSettings', {token}), 403, 'no gift listing');
+      expectStatus(await firestoreRequest('giftSettings/other', {token}), 403, 'only gift config');
+      expectStatus(await firestoreRequest(path, {token, method: 'DELETE'}), 403, 'no gift deletion');
+    }
+    assert.deepEqual(JSON.parse((await firestoreRequest(path)).body).fields, fields(next));
+    console.log('Gift catalog access and revision checks passed.');
+  }
   expectStatus(await firestoreRequest(path, {token: verified}), 404, 'initial dashboard read');
   expectStatus(await save(verified, {enabled: stringValue('false')}), 403, 'switch must be boolean');
   expectStatus(await save(verified, off), 200, 'verified admin disables Community');

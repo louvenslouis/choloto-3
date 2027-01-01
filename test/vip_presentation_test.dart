@@ -8,6 +8,7 @@ import 'package:choloto/app_state.dart';
 import 'package:choloto/accomplissements/vip_badge.dart';
 import 'package:choloto/accomplissements/member_vip_badge.dart';
 import 'package:choloto/components/vip_page_header.dart';
+import 'package:choloto/components/don_widget.dart';
 import 'package:choloto/components/vip_audio_bar.dart';
 import 'package:choloto/auth/base_auth_user_provider.dart';
 import 'package:choloto/auth/firebase_auth/auth_util.dart'
@@ -20,6 +21,7 @@ import 'package:choloto/components/vip_prediction_header.dart';
 import 'package:choloto/components/vip_casino_card.dart';
 import 'package:choloto/flutter_flow/flutter_flow_theme.dart';
 import 'package:choloto/flutter_flow/internationalization.dart';
+import 'package:choloto/support/support_bot.dart';
 import 'package:choloto/vip/vip/vip_widget.dart';
 import 'package:choloto/vip/vip_access.dart';
 import 'package:choloto/vip/vip_history/vip_history_widget.dart';
@@ -45,6 +47,7 @@ import 'package:provider/provider.dart';
 // ignore: implementation_imports
 import 'package:google_fonts/src/google_fonts_base.dart' as font_testing;
 
+import 'support/gift_fixture.dart';
 import 'support/memory_firestore.dart';
 import 'support/vip_clock_fixture.dart';
 
@@ -816,7 +819,8 @@ void main() {
     }
   }
 
-  testWidgets('the scroll area ends above the actions with or without Bingo',
+  testWidgets(
+      'VIP scrolls behind the actions and clears them at the end with or without Bingo',
       (tester) async {
     for (final (size, height) in [
       (const Size(390, 844), null),
@@ -831,31 +835,266 @@ void main() {
       await tester.pumpAndSettle();
       final scroll = find.byKey(const PageStorageKey('vip-scroll'));
       final viewport = tester.getRect(scroll);
+      final nav = find.byType(BottomNavigationBar);
+      final pageBottom =
+          nav.evaluate().isEmpty ? size.height : tester.getTopLeft(nav).dy;
+      expect(viewport.bottom, closeTo(pageBottom, .01));
       for (final name in ['history', 'tip']) {
         final button = find.byKey(ValueKey('vip-$name-button'));
-        expect(viewport.bottom, lessThan(tester.getTopLeft(button).dy));
+        expect(viewport.contains(tester.getCenter(button)), isTrue);
         expect(button.hitTestable(), findsOneWidget);
       }
       await tester.drag(scroll, const Offset(0, -1600));
       await tester.pumpAndSettle();
-      expect(
-          tester
-              .getBottomLeft(find.byKey(const ValueKey('vip-prediction-extra')))
-              .dy,
-          lessThanOrEqualTo(viewport.bottom));
+      expect(tester.getRect(scroll), viewport);
+      final last =
+          tester.getRect(find.byKey(const ValueKey('vip-prediction-extra')));
+      for (final name in ['history', 'tip']) {
+        final button = find.byKey(ValueKey('vip-$name-button'));
+        expect(last.bottom, lessThan(tester.getTopLeft(button).dy));
+        expect(button.hitTestable(), findsOneWidget);
+      }
     }
   });
 
+  final nextGift = find.byKey(const ValueKey('gift-continue'));
+  const giftPaths = ['giftSettings/config', 'support_bot/config'];
+  bool canContinue(WidgetTester tester) =>
+      tester.widget<FFButtonWidget>(nextGift).onPressed != null;
+
+  Future<GlobalKey> openGifts(WidgetTester tester, Size size,
+      {String language = 'fr', double scale = 1}) async {
+    _setViewport(tester, size, Brightness.light);
+    final key = GlobalKey();
+    await tester.pumpWidget(RepaintBoundary(
+      key: key,
+      child: _app(const VipWidget(), language: language, textScale: scale),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('vip-tip-button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(DonWidget), findsOneWidget);
+    return key;
+  }
+
   testWidgets(
-      'VIP action pills stay in opposite corners while the final card scrolls clear',
+      'VIP gifts require a choice, preserve the custom amount and reset on close',
+      (tester) async {
+    final reads = mockGiftSettings();
+    final key = await openGifts(tester, const Size(390, 844));
+    expect(canContinue(tester), isFalse);
+    expect(
+        find.descendant(
+            of: find.byType(DonWidget), matching: find.textContaining('USD')),
+        findsNothing);
+    for (final label in [
+      'Rose',
+      'Cœur',
+      'Étoile',
+      'Diamant',
+      'Couronne',
+      'Lion'
+    ]) {
+      expect(find.text(label).hitTestable(), findsOneWidget);
+    }
+    await tester.tap(find.text('Diamant'));
+    await tester.pumpAndSettle();
+    expect(canContinue(tester), isTrue);
+    if (exportDirectory.isNotEmpty) await _save(tester, key, 'cadeaux');
+    final custom = find.byType(TextField);
+    for (final value in ['249,99', '-300', '1e5', '250.999', '']) {
+      await tester.enterText(custom, value);
+      await tester.pump();
+      expect(canContinue(tester), isFalse);
+    }
+    await tester.enterText(custom, '250');
+    await tester.pump();
+    expect(canContinue(tester), isTrue);
+    await tester.enterText(custom, '325,50');
+    await tester.pumpAndSettle();
+    await tester.tap(nextGift);
+    await tester.pumpAndSettle();
+    expect(find.text('325,50 HTG'), findsOneWidget);
+    expect(find.text('+509 3662 3281'), findsOneWidget);
+    if (exportDirectory.isNotEmpty) await _save(tester, key, 'montant-libre');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(custom).controller!.text, '325,50');
+    await tester.tap(find.text('Cœur'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(custom).controller!.text, isEmpty);
+    await tester.tap(nextGift);
+    await tester.pumpAndSettle();
+    expect(find.text('500 HTG'), findsOneWidget);
+    expect(reads, unorderedEquals(giftPaths));
+    await tester.tap(find.byIcon(Icons.close_outlined));
+    await tester.pumpAndSettle();
+    expect(find.byType(DonWidget), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('vip-tip-button')));
+    await tester.pumpAndSettle();
+    expect(canContinue(tester), isFalse);
+    expect(reads, unorderedEquals([...giftPaths, ...giftPaths]));
+  });
+
+  Map<String, dynamic> catalogFixture() =>
+      jsonDecode(File('assets/jsons/gifts.json').readAsStringSync())
+          as Map<String, dynamic>;
+  testWidgets('VIP gifts use dashboard prices and a separate USD destination',
+      (tester) async {
+    final catalog = catalogFixture();
+    catalog['usd'] = {
+      'enabled': true,
+      'minimumMinor': 500,
+      'paymentMethodId': 'usd-account'
+    };
+    catalog['gifts'][0]['en'] = 'Bloom';
+    catalog['gifts'][0]['htgMinor'] = 31000;
+    final reads = mockGiftSettings(
+      read: () => catalog,
+      payments: () => giftBot(const [
+        giftMonCash,
+        SupportBotPayment(
+            id: 'usd-account',
+            name: 'Zelle',
+            currency: 'USD',
+            account: 'test@example.invalid',
+            recipient: 'Test recipient',
+            amountMinor: 1899,
+            enabled: true),
+      ]),
+    );
+    final key = await openGifts(tester, const Size(1440, 900), language: 'en');
+    expect(find.text('Bloom'), findsOneWidget);
+    expect(find.text('310 HTG'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '750');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('USD'));
+    await tester.pumpAndSettle();
+    expect(canContinue(tester), isFalse);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty);
+    for (final amount in [5, 10, 15, 20, 30, 50]) {
+      expect(find.text('$amount USD'), findsOneWidget);
+    }
+    await tester.enterText(find.byType(TextField), '4.99');
+    await tester.pumpAndSettle();
+    expect(canContinue(tester), isFalse);
+    await tester.enterText(find.byType(TextField), '5');
+    await tester.pumpAndSettle();
+    expect(canContinue(tester), isTrue);
+    await tester.tap(find.text('Lion'));
+    await tester.pumpAndSettle();
+    if (exportDirectory.isNotEmpty) await _save(tester, key, 'cadeaux-usd');
+    await tester.tap(nextGift);
+    await tester.pumpAndSettle();
+    expect(find.text('50 USD'), findsOneWidget);
+    expect(find.text('test@example.invalid'), findsOneWidget);
+    expect(find.text('Test recipient'), findsOneWidget);
+    expect(find.textContaining('MonCash'), findsNothing);
+    await tester.tap(find.byTooltip('Change gift'));
+    await tester.pumpAndSettle();
+    expect(reads, unorderedEquals(giftPaths));
+    expect(canContinue(tester), isTrue);
+  });
+
+  testWidgets(
+      'VIP gifts follow the published account and keep the amount above the keyboard',
+      (tester) async {
+    final bot = giftBot();
+    final method = bot['paymentMethods'][0];
+    method['id'] = 'historical-id';
+    method['account'] = 'updated-account';
+    method['recipient'] = 'Updated recipient';
+    mockGiftSettings(payments: () => bot);
+    await openGifts(tester, const Size(320, 568), language: 'cr');
+    final custom = find.byType(TextField);
+    await tester.ensureVisible(custom);
+    await tester.tap(custom);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.enterText(custom, '350');
+    await tester.pumpAndSettle();
+    expect(custom.hitTestable(), findsOneWidget);
+    expect(tester.getBottomLeft(nextGift).dy, lessThanOrEqualTo(308));
+    await tester.tap(nextGift);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.text('350 HTG'), findsOneWidget);
+    expect(find.text('updated-account'), findsOneWidget);
+    expect(find.text('Updated recipient'), findsOneWidget);
+    expect(find.text('+509 3662 3281'), findsNothing);
+  });
+
+  testWidgets(
+      'VIP gifts never substitute another account when a link is unavailable',
+      (tester) async {
+    final catalog = catalogFixture();
+    Map<String, dynamic>? bot;
+    mockGiftSettings(read: () => catalog, payments: () => bot);
+    await openGifts(tester, const Size(390, 844));
+    expect(nextGift, findsNothing);
+    for (final invalid in [
+      giftBot()..remove('paymentMethods'),
+      giftBot()..['paymentMethods'][0]['enabled'] = false,
+      giftBot()..['paymentMethods'][0]['currency'] = 'USD',
+      giftBot()..['paymentMethods'][0]['id'] = 'replacement',
+    ]) {
+      bot = invalid;
+      await tester.tap(find.text('Réessayer'));
+      await tester.pumpAndSettle();
+      expect(nextGift, findsNothing);
+      expect(find.text('+509 3662 3281'), findsNothing);
+    }
+    bot = giftBot();
+    await tester.tap(find.text('Réessayer'));
+    await tester.pumpAndSettle();
+    expect(nextGift, findsOneWidget);
+  });
+
+  testWidgets(
+      'VIP gifts retry failed reads without exposing stale payment details',
+      (tester) async {
+    final catalog = catalogFixture();
+    catalog['gifts'][0]['enabled'] = false;
+    catalog['customEnabled'] = false;
+    var offline = true;
+    final reads = mockGiftSettings(read: () {
+      if (offline) throw StateError('offline');
+      return catalog;
+    });
+    await openGifts(tester, const Size(320, 568), scale: 1.4);
+    expect(nextGift, findsNothing);
+    expect(find.text('+509 3662 3281'), findsNothing);
+    offline = false;
+    await tester.tap(find.text('Réessayer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rose'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    await tester.ensureVisible(find.text('Lion'));
+    await tester.tap(find.text('Lion'));
+    await tester.pumpAndSettle();
+    expect(canContinue(tester), isTrue);
+    expect(reads, unorderedEquals([...giftPaths, ...giftPaths]));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'VIP actions stack on the right when scrolling down and reopen on the way up',
       (tester) async {
     _setViewport(tester, const Size(320, 568), Brightness.dark);
     final opened = <String>[];
-    await tester.pumpWidget(_app(_member(
-      onHistory: () => opened.add('history'),
-      onTip: () => opened.add('tip'),
-    )));
+    await tester.runAsync(() => GoogleFonts.pendingFonts(
+        [DarkModeTheme().designToken.vip.typography.supporting]));
+    final key = GlobalKey();
+    await tester.pumpWidget(RepaintBoundary(
+      key: key,
+      child: _app(_member(
+        onHistory: () => opened.add('history'),
+        onTip: () => opened.add('tip'),
+      )),
+    ));
     await tester.pumpAndSettle();
+    final scroll = find.byKey(const PageStorageKey('vip-scroll'));
     final history = find.byKey(const ValueKey('vip-history-button'));
     final tip = find.byKey(const ValueKey('vip-tip-button'));
     final left = tester.getRect(history);
@@ -863,24 +1102,95 @@ void main() {
     final nav = tester.getRect(find.byType(BottomNavigationBar));
     expect(tester.getRect(find.text('Historique')).center.dx,
         lessThan(nav.center.dx));
-    expect(tester.getRect(find.text('Pourboire')).center.dx,
+    expect(tester.getRect(find.text('Cadeau')).center.dx,
         greaterThan(nav.center.dx));
     expect(left.left, closeTo(16, 1));
     expect(right.right, closeTo(nav.right - 16, 1));
     expect(left.bottom, closeTo(right.bottom, .01));
     expect(left.bottom, closeTo(nav.top - kFloatingActionButtonMargin, 1));
-    await tester.drag(
-        find.byKey(const PageStorageKey('vip-scroll')), const Offset(0, -1600));
+    await tester.drag(scroll, const Offset(0, -1600));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 170));
+    expect(tester.getBottomLeft(scroll).dy, closeTo(nav.top, .01));
+    final moving = tester.getRect(history);
+    expect(moving.left, greaterThan(left.left));
+    expect(moving.right, lessThan(right.right));
+    expect(moving.top, lessThan(left.top));
+    expect(moving.overlaps(tester.getRect(tip)), isFalse);
     await tester.pumpAndSettle();
-    expect(tester.getRect(history), left);
-    expect(tester.getRect(tip), right);
+    final upper = tester.getRect(history);
+    final lower = tester.getRect(tip);
+    expect(upper.size, const Size.square(kMinInteractiveDimension));
+    expect(lower.size, upper.size);
+    expect(upper.right, right.right);
+    expect(lower.bottomRight, offsetMoreOrLessEquals(right.bottomRight));
+    expect(upper.bottom, lessThan(lower.top));
+    expect(find.text('Historique'), findsNothing);
+    expect(find.text('Cadeau'), findsNothing);
+    expect(find.byTooltip("Voir l'historique VIP"), findsOneWidget);
+    expect(find.byTooltip('Cadeau'), findsOneWidget);
     final last =
         tester.getRect(find.byKey(const ValueKey('vip-prediction-extra')));
-    expect(last.bottom, lessThan(left.top));
+    expect(last.bottom, lessThan(upper.top));
+    if (exportDirectory.isNotEmpty) {
+      await _save(tester, key, 'vip-actions-compact-320');
+    }
     await tester.tap(history);
     await tester.tap(tip);
     expect(opened, ['history', 'tip']);
+    // The empty space beside the icons must still accept a scroll gesture.
+    await tester.dragFrom(
+        Offset(left.center.dx, lower.center.dy), const Offset(0, 60));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byType(VipPageHeader)).dy, lessThan(0));
+    expect(tester.getRect(history), rectMoreOrLessEquals(left));
+    expect(tester.getRect(tip), rectMoreOrLessEquals(right));
+    await tester.tap(history);
+    await tester.tap(tip);
+    expect(opened, ['history', 'tip', 'history', 'tip']);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('VIP actions reverse smoothly and ignore small scroll changes',
+      (tester) async {
+    _setViewport(tester, const Size(1440, 650), Brightness.light);
+    final key = GlobalKey();
+    await tester.pumpWidget(
+        RepaintBoundary(key: key, child: _app(_member(), language: 'en')));
+    await tester.pumpAndSettle();
+    final history = find.byKey(const ValueKey('vip-history-button'));
+    final tip = find.byKey(const ValueKey('vip-tip-button'));
+    final position =
+        Scrollable.of(tester.element(find.byType(VipPageHeader))).position;
+    final extent = position.maxScrollExtent;
+    final start = tester.getRect(history);
+    position.jumpTo(4);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(history), start);
+    position.jumpTo(70);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 190));
+    final moving = tester.getRect(history);
+    expect(moving.left, greaterThan(start.left));
+    position.jumpTo(35);
+    await tester.pump();
+    expect(tester.getRect(history), rectMoreOrLessEquals(moving));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(history), rectMoreOrLessEquals(start));
+    position.jumpTo(extent);
+    await tester.pumpAndSettle();
+    expect(position.maxScrollExtent, closeTo(extent, .01));
+    expect(tester.getRect(history).right, tester.getRect(tip).right);
+    expect(tester.getRect(history).bottom, lessThan(tester.getRect(tip).top));
+    if (exportDirectory.isNotEmpty) {
+      await _save(tester, key, 'vip-actions-compact-1440');
+    }
+    position.jumpTo(extent - 3);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(history).right, tester.getRect(tip).right);
+    position.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(history), rectMoreOrLessEquals(start));
   });
 
   const viewports = [
@@ -891,6 +1201,7 @@ void main() {
   ];
   for (final language in ['fr', 'en', 'cr']) {
     final strings = FFLocalizations(Locale(language));
+    final giftLabel = {'fr': 'Cadeau', 'en': 'Gift', 'cr': 'Kado'}[language]!;
     final badgeLabel = strings.getVariableText(
         frText: 'Membre Discipliné',
         enText: 'Disciplined Member',
@@ -915,6 +1226,8 @@ void main() {
                 find.text(member ? 'Mika Jean' : strings.getText('gfj3b9xn'));
             expect(title, findsOneWidget);
             expect(Theme.of(tester.element(title)).brightness, Brightness.dark);
+            expect(find.text(giftLabel), findsOneWidget);
+            expect(find.byTooltip(giftLabel), findsOneWidget);
             expect(find.byKey(const ValueKey('vip-page-medal')),
                 member ? findsNothing : findsOneWidget);
             final frame = find.byKey(const ValueKey('vip-medal-frame'));
@@ -1055,6 +1368,7 @@ void main() {
           textScale: 2));
       await tester.pumpAndSettle();
       final badgeTitle = find.text(badgeLabel);
+      expect(find.byTooltip(giftLabel).hitTestable(), findsOneWidget);
       expect(
           tester.getRect(badgeTitle).top,
           greaterThan(tester
@@ -1066,6 +1380,19 @@ void main() {
         await tester.tap(button);
       }
       expect(opened, ['history', 'tip', 'profile', 'back']);
+      final scroll = find.byKey(const PageStorageKey('vip-scroll'));
+      final history = find.byKey(const ValueKey('vip-history-button'));
+      final tip = find.byKey(const ValueKey('vip-tip-button'));
+      await tester.drag(scroll, const Offset(0, -96));
+      await tester.pump();
+      expect(tester.getRect(history).right, tester.getRect(tip).right);
+      expect(tester.getRect(history).bottom, lessThan(tester.getRect(tip).top));
+      expect(find.byTooltip(strings.getText('viphsttip')).hitTestable(),
+          findsOneWidget);
+      expect(find.byTooltip(giftLabel).hitTestable(), findsOneWidget);
+      await tester.drag(scroll, const Offset(0, 96));
+      await tester.pump();
+      expect(tester.getRect(history).right, lessThan(tester.getRect(tip).left));
       final medal = find.byKey(const ValueKey('vip-medal-3'));
       await tester.ensureVisible(medal);
       await tester.tap(medal);

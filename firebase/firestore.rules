@@ -868,6 +868,43 @@ service cloud.firestore {
       // The composer counts Unicode code points, including an emoji as one.
       return data.text is string && data.text.matches(lengthPattern) && data.text.matches('(?s).*[^\\s].*');
     }
+    // Only IDs link gifts to the existing public support_bot payment methods.
+    // Credentials and subscription prices are never copied into the catalog.
+    match /giftSettings/config {
+      function payment(p) {
+        return p is map && p.keys().hasOnly(['enabled', 'minimumMinor', 'paymentMethodId']) &&
+          p.enabled is bool && p.minimumMinor is int &&
+          p.minimumMinor > 0 && p.minimumMinor <= 999999999 &&
+          (p.paymentMethodId.matches('[a-zA-Z0-9_-]{1,80}') ||
+            (!p.enabled && p.paymentMethodId == ''));
+      }
+      function gift(g) {
+        return g.keys().hasOnly(['enabled', 'art', 'fr', 'en', 'cr', 'htgMinor', 'usdMinor']) &&
+          g.enabled is bool && g.art is int && g.art >= 0 && g.art < 6 &&
+          g.htgMinor is int && g.htgMinor > 0 && g.htgMinor <= 999999999 &&
+          g.usdMinor is int && g.usdMinor > 0 && g.usdMinor <= 999999999 &&
+          g.fr.matches('\\S(.{0,38}\\S)?') &&
+          g.en.matches('\\S(.{0,38}\\S)?') &&
+          g.cr.matches('\\S(.{0,38}\\S)?');
+      }
+      function catalog(d) {
+        let g = d.gifts;
+        return d.keys().hasOnly(['revision', 'customEnabled', 'htg', 'usd', 'gifts']) &&
+          d.revision is int && d.customEnabled is bool &&
+          payment(d.htg) && payment(d.usd) && (d.htg.enabled || d.usd.enabled) &&
+          g is list && g.size() == 6 &&
+          gift(g[0]) && gift(g[1]) && gift(g[2]) &&
+          gift(g[3]) && gift(g[4]) && gift(g[5]) &&
+          (d.customEnabled || g[0].enabled || g[1].enabled || g[2].enabled ||
+           g[3].enabled || g[4].enabled || g[5].enabled);
+      }
+      allow get: if true;
+      allow create: if communityAdmin() && request.resource.data.revision == 1 &&
+        catalog(request.resource.data);
+      allow update: if communityAdmin() && request.resource.data.revision == resource.data.revision + 1 &&
+        catalog(request.resource.data);
+    }
+
     // UI visibility only. Existing clients retain their feed permissions.
     match /communitySettings/config {
       allow get: if true;

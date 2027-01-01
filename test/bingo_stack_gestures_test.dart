@@ -43,6 +43,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
 import 'package:choloto/services/poster_tracking.dart';
 
+import 'support/gift_fixture.dart';
 import 'support/memory_firestore.dart';
 
 class _BingoShareSheet extends SharePlatform {
@@ -169,6 +170,7 @@ void main() {
   const interFontPath = String.fromEnvironment('BINGO_INTER_FONT');
 
   setUp(() {
+    mockGiftSettings();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
             const MethodChannel('xyz.luan/audioplayers.global/events'),
@@ -959,7 +961,7 @@ void main() {
               context),
           if (won)
             precacheImage(
-                const AssetImage('assets/images/vip_tip_cup.png'), context),
+                const AssetImage('assets/images/vip_gift.png'), context),
         ]);
       });
       await tester.pump();
@@ -989,7 +991,14 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         expect(find.byType(DonWidget), findsOneWidget);
-        expect(find.text('Pourboire avec MonCash'), findsOneWidget);
+        expect(find.text('Choisir un cadeau'), findsOneWidget);
+        expect(find.text('Cadeau avec MonCash'), findsNothing);
+        await tester.tap(find.text('Rose'));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('gift-continue')));
+        await tester.pump();
+        expect(find.text('Cadeau avec MonCash'), findsOneWidget);
+        expect(find.text('250 HTG'), findsOneWidget);
         await tester.tap(find.descendant(
             of: find.byType(DonWidget),
             matching: find.byIcon(Icons.close_outlined)));
@@ -1241,13 +1250,33 @@ void main() {
                 findsOneWidget);
             expect(tester.takeException(), isNull);
             if (reaction == BingoReaction.positive) {
-              final tip = find.byType(VipTipButton);
-              await tester.ensureVisible(tip);
-              expect(tip.hitTestable(), findsOneWidget);
+              final label = FFLocalizations(locale).getText('isn2t0tf');
+              final gift = find.byTooltip(label);
+              expect(gift, findsOneWidget);
+              await tester.ensureVisible(gift);
+              expect(find.text(label).hitTestable(), findsOneWidget);
               expect(
                   find.text(
                       FFLocalizations(locale).getText('bingo_poster_won')),
                   findsOneWidget);
+              await tester.tap(gift);
+              await tester.pumpAndSettle();
+              expect(find.byType(DonWidget), findsOneWidget);
+              final strings = FFLocalizations(locale);
+              expect(find.text(strings.getText('gift_choose')), findsOneWidget);
+              expect(find.text('250 HTG'), findsOneWidget);
+              expect(find.textContaining('USD'), findsNothing);
+              await tester.tap(find.text('500 HTG'));
+              await tester.pumpAndSettle();
+              await tester.tap(find.byKey(const ValueKey('gift-continue')));
+              await tester.pumpAndSettle();
+              expect(find.textContaining('$label '), findsOneWidget);
+              expect(find.text('500 HTG'), findsOneWidget);
+              expect(find.text('250 HTG'), findsNothing);
+              expect(find.text('+509 3662 3281'), findsOneWidget);
+              await tester.tap(find.byIcon(Icons.close_outlined));
+              await tester.pumpAndSettle();
+              expect(find.byType(DonWidget), findsNothing);
             }
           }
         });

@@ -850,9 +850,9 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
     },
     'vip_market_gg_ny': {'fr': 'GG-NY', 'cr': 'GG-NY', 'en': 'GG-NY'},
     'isn2t0tf': {
-      'fr': 'POURBOIRE',
-      'cr': 'POUBWA',
-      'en': 'TIP',
+      'fr': 'Cadeau',
+      'cr': 'Kado',
+      'en': 'Gift',
     },
     'xj2saev3': {
       'fr': 'VIP',
@@ -2086,24 +2086,57 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'en': 'TRY AGAIN NEXT TIME',
     },
   },
-  // don
+  // Gifts
   {
+    'gift_choose': {
+      'fr': 'Choisir un cadeau',
+      'cr': 'Chwazi yon kado',
+      'en': 'Choose a gift',
+    },
+    'gift_custom': {
+      'fr': 'Montant libre',
+      'cr': 'Montan pa w',
+      'en': 'Custom amount',
+    },
+    'gift_minimum': {
+      'fr': 'Minimum {price}',
+      'cr': 'Omwen {price}',
+      'en': 'Minimum {price}',
+    },
+    'gift_invalid': {
+      'fr': 'Montant invalide',
+      'cr': 'Montan sa a pa valab',
+      'en': 'Invalid amount',
+    },
+    'gift_next': {
+      'fr': 'Continuer avec {method}',
+      'cr': 'Kontinye ak {method}',
+      'en': 'Continue with {method}',
+    },
+    'gift_change': {
+      'fr': 'Changer de cadeau',
+      'cr': 'Chanje kado',
+      'en': 'Change gift',
+    },
+    'gift_unavailable': {
+      'fr': 'Cadeaux indisponibles pour le moment.',
+      'cr': 'Kado yo pa disponib pou kounye a.',
+      'en': 'Gifts are currently unavailable.',
+    },
     'don_moncash_title': {
-      'fr': 'Pourboire avec MonCash',
-      'cr': 'Fè yon pourboire ak MonCash',
-      'en': 'Tip with MonCash',
+      'fr': 'Cadeau avec {method}',
+      'cr': 'Kado ak {method}',
+      'en': 'Gift via {method}',
     },
     'don_moncash_instruction': {
-      'fr':
-          'Pour soutenir CHOLOTO, envoyez directement votre pourboire au numéro ci-dessous.',
-      'cr':
-          'Pou soutni CHOLOTO, voye pourboire ou dirèkteman nan nimewo ki anba a.',
-      'en': 'To support CHOLOTO, send your tip directly to the number below.',
+      'fr': 'Envoyez ce montant à CHOLOTO via {method}.',
+      'cr': 'Voye montan sa a bay CHOLOTO ak {method}.',
+      'en': 'Send this amount to CHOLOTO via {method}.',
     },
     'don_moncash_label': {
-      'fr': 'Numéro MonCash de CHOLOTO',
-      'cr': 'Nimewo MonCash CHOLOTO',
-      'en': 'CHOLOTO MonCash number',
+      'fr': 'Compte {method} de CHOLOTO',
+      'cr': 'Kont {method} CHOLOTO',
+      'en': 'CHOLOTO {method} account',
     },
     'don_moncash_thanks': {
       'fr': 'Merci pour votre soutien !',

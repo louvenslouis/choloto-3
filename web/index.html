@@ -17,9 +17,41 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
-  <link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="high"
-        href="assets/assets/images/home/choloto_logo_6fe56e8ae3.webp">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+
+  <!-- Start Flutter in parallel, but let the first logo request use the
+       same cache as subsequent opens. The worker is named after the build. -->
+  <template id="visual-links">
+    <link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="high"
+          href="assets/assets/images/home/choloto_logo_6fe56e8ae3.webp">
+    <link rel="icon" href="Logo_Choloto_509.ico" sizes="any">
+    <link rel="manifest" href="manifest.json">
+  </template>
+  <script>
+    window.cholotoVisualsReady = (async () => {
+      const worker = ''; // Filled by tools/prepare_visual_cache.mjs.
+      if (!worker || !('serviceWorker' in navigator)) return;
+      const service = navigator.serviceWorker;
+      const url = new URL(worker, document.baseURI);
+      const current = () => service.controller?.scriptURL === url.href;
+      if (current()) return;
+      await new Promise((resolve) => {
+        const finish = () => {
+          clearTimeout(timeout);
+          service.removeEventListener('controllerchange', check);
+          resolve();
+        };
+        const check = () => { if (current()) finish(); };
+        // Private browsing, blocked storage or a slow connection must
+        // never prevent the ordinary Flutter asset loader from starting.
+        const timeout = setTimeout(finish, 1800);
+        service.addEventListener('controllerchange', check);
+        service.register(url, {scope: './'}).then(check, finish);
+      });
+    })().catch(() => {}).then(() => {
+      document.head.append(document.getElementById('visual-links').content);
+    });
+  </script>
 
   <!-- iOS meta tags & icons -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -29,10 +61,6 @@
   
 
   <meta name="robots" content="index, follow" />
-
-  <!-- Favicon -->
-  <link rel="icon" href="Logo_Choloto_509.ico" sizes="any"/>
-  
 
   <!-- Open Graph & SEO tags -->
   <meta property="og:title" content="CHOLOTO" />
@@ -54,7 +82,6 @@
     html, body { color-scheme: only dark; background-color: #000; }
   </style>
 
-  <link rel="manifest" href="manifest.json">
   
 </head>
 <body>

@@ -47,7 +47,14 @@ flutter pub get
 flutter build web --release --base-href "/" \
   --dart-define="CHOLOTO_CROIX_REWARDED_UNIT=$CHOLOTO_CROIX_REWARDED_UNIT"
 cp web/manifest.json build/web/
+node tools/prepare_visual_cache.mjs build/web
 ```
+
+La dernière commande attribue une version à chaque visuel, police et effet
+Bingo du build Web d’après son contenu. Le navigateur conserve les fichiers
+consultés entre deux visites et deux versions de l’application. Seuls les
+fichiers nouveaux ou modifiés sont téléchargés à la demande. Les médias
+Communauté ont leur [propre gestion des accès et de l’expiration](docs/community-media.md).
 
 Dans Cloudflare Pages, envoyez ensuite le contenu de `build/web` avec Direct
 Upload. Si le projet Pages est déjà créé, vous pouvez aussi utiliser :
