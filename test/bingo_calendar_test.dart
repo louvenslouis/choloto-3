@@ -32,7 +32,8 @@ void main() {
               tester.platformDispatcher.clearPlatformBrightnessTestValue);
 
           final now = DateTime.now();
-          final stream = Stream.value([
+          var subscriptions = 0;
+          final records = [
             BingoRecord.getDocumentFromData({
               'date': DateTime(now.year, now.month, 2),
               'dataStack': [
@@ -40,7 +41,7 @@ void main() {
                 {'boul': '23', 'tirage': 'Floride'},
               ],
             }, MemoryReference('bingo/day-2')),
-          ]);
+          ];
           await tester.pumpWidget(MaterialApp(
             theme: ThemeData.dark(),
             locale: Locale(locale),
@@ -56,11 +57,17 @@ void main() {
             home: Scaffold(
               body: Padding(
                 padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
-                child: CalendrierWidget(watchMonth: (_, __) => stream),
+                child: CalendrierWidget(watchMonth: (_, __) {
+                  subscriptions++;
+                  return Stream.value(records);
+                }),
               ),
             ),
           ));
           await tester.pumpAndSettle();
+          tester.element(find.byType(CalendrierWidget)).markNeedsBuild();
+          await tester.pumpAndSettle();
+          expect(subscriptions, 1);
 
           final grid = tester
               .widget<GridView>(find.byType(GridView))
@@ -91,6 +98,14 @@ void main() {
               const Size.square(48));
           expect(find.text('07'), findsOneWidget);
           expect(find.widgetWithText(DrawResultChip, '23'), findsOneWidget);
+          await tester.tapAt(const Offset(6, 6));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+          await tester.pumpAndSettle();
+          expect(subscriptions, 2);
+          await tester.tap(find.byIcon(Icons.chevron_right_rounded));
+          await tester.pumpAndSettle();
+          expect(subscriptions, 3);
           expect(tester.takeException(), isNull);
         });
       }

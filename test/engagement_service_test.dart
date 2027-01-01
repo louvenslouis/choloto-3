@@ -152,6 +152,45 @@ void main() {
     );
   });
 
+  test('overlapping home, resume and achievement visits read a profile once',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final db = MemoryFirestore();
+    db.rows['user/member'] = {'display_name': 'Historical profile'};
+    Future<bool> record() => recordDailyEngagement(
+          userReference: db.collection('user').doc('member'),
+          now: DateTime(2026, 9, 19),
+          firestore: db,
+        );
+    final results = await Future.wait([record(), record(), record()]);
+    expect(db.reads, ['user/member']);
+    expect(results.where((wrote) => wrote), hasLength(1));
+    expect(db.rows['user/member']!['engagement']['totalActiveDays'], 1);
+    expect(db.rows['user/member']!['display_name'], 'Historical profile');
+  });
+
+  test('missing profiles and guests never block a later valid engagement',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final db = MemoryFirestore();
+    Future<bool> record(String? uid, int day) => recordDailyEngagement(
+          userReference: uid == null ? null : db.collection('user').doc(uid),
+          now: DateTime(2026, 9, day),
+          firestore: db,
+        );
+    expect(await record(null, 19), isFalse);
+    expect(db.reads, isEmpty);
+    expect(await record('member', 19), isFalse);
+    expect(db.rows, isEmpty);
+    db.rows['user/member'] = {'uid': 'member'};
+    db.rows['user/second'] = {'uid': 'second'};
+    expect(await record('member', 19), isTrue);
+    expect(await record('second', 19), isTrue);
+    expect(await record('member', 20), isTrue);
+    expect(db.rows['user/member']!['engagement']['currentStreak'], 2);
+    expect(db.rows['user/second']!['engagement']['currentStreak'], 1);
+  });
+
   group('achievement progress', () {
     test('calculates totals and avoids division by zero', () {
       const empty = AchievementSnapshot();

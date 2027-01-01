@@ -215,6 +215,7 @@ class CommunityStoryService {
         _guest = guestIdentity ?? CommunityGuestIdentity();
 
   static final instance = CommunityStoryService();
+  static const storyPageSize = 12;
   static const maxPostLength = 500;
   static const maxCommentLength = 300;
   static String newRequestId() => const Uuid().v4();
@@ -272,7 +273,8 @@ class CommunityStoryService {
   Future<CommunityPage<CommunityPost>> list({String? cursor}) async {
     final db = await _session();
     do {
-      final page = await db.page('communityFeed', cursor);
+      final page =
+          await db.page('communityFeed', cursor, pageSize: storyPageSize);
       final posts = await Future.wait(page.docs.map(db.loadPost));
       final items =
           posts.whereType<CommunityPost>().where((p) => !p.isExpired).toList();

@@ -41,7 +41,7 @@ function createMemberNotificationHandlers({send}) {
       eventId: context.eventId,
       data: {type: "account_activated", route: "subscription"},
       messages: accountActivated,
-    });
+    }, current);
   }
 
   async function onAssistantReplyCreated(snapshot, context) {

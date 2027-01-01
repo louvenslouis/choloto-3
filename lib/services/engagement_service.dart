@@ -134,6 +134,8 @@ EngagementUpdate calculateEngagementUpdate({
   );
 }
 
+final _pendingDays = <(FirebaseFirestore?, String, String)>{};
+
 /// Records one symbolic active day without ever blocking authentication or
 /// navigation. The transaction makes repeated calls on the same day idempotent.
 Future<bool> recordDailyEngagement({
@@ -159,17 +161,20 @@ Future<bool> recordDailyEngagement({
     return false;
   }
 
+  // Home, resume and achievements can arrive before the day is saved locally.
+  final request = (firestore, userReference.path, todayKey);
+  if (!_pendingDays.add(request)) return false;
   var profileExists = false;
   try {
     final wroteEngagement = await (firestore ?? FirebaseFirestore.instance)
         .runTransaction<bool>((transaction) async {
       final snapshot = await transaction.get(userReference);
-      if (!snapshot.exists) {
+      profileExists = snapshot.exists;
+      if (!profileExists) {
         // First-login profile creation owns this case. Tracking never creates a
         // competing profile and therefore cannot alter the historical flow.
         return false;
       }
-      profileExists = true;
       final data = snapshot.data() as Map<String, dynamic>?;
       final engagementData = data?['engagement'];
       final current = EngagementState.fromMap(
@@ -205,5 +210,7 @@ Future<bool> recordDailyEngagement({
     debugPrint('Daily engagement tracking skipped: $error');
     debugPrintStack(stackTrace: stackTrace);
     return false;
+  } finally {
+    _pendingDays.remove(request);
   }
 }

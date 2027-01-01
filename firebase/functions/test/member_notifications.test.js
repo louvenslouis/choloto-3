@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {Timestamp} = require("firebase-admin/firestore");
 const {createMemberNotificationHandlers} = require("../member_notifications");
+const {createWebPushSender} = require("../web_push");
 
 const time = (ms) => Timestamp.fromMillis(ms);
 const uid = "member";
@@ -82,6 +83,61 @@ test("onboarding timestamps, malformed dates, foreign uid and revoked access do 
   }
   await f.update({}, {end_sub: future}, {});
   assert.deepEqual(f.deliveries, []);
+});
+
+test("the latest VIP profile supplies both access and push preferences in one read", async () => {
+  let latest;
+  let profileReads = 0;
+  let deviceReads = 0;
+  const deliveries = [];
+  const devices = {
+    get() {
+      deviceReads++;
+      return {docs: [uid, "other"].map(userId => ({
+        ...snapshot({token: userId + "-token", userId}),
+        ref: {parent: {parent: profile}},
+      }))};
+    },
+  };
+  const profile = {
+    path: "user/" + uid, id: uid,
+    get() {
+      profileReads++;
+      return {...snapshot(latest), ref: profile};
+    },
+    collection(name) {
+      assert.equal(name, "webPushTokens");
+      return devices;
+    },
+  };
+  const sender = createWebPushSender({
+    firestore: {collection: () => ({doc: id => {assert.equal(id, uid); return profile;}})},
+    messaging: {sendEachForMulticast: async (message) => {
+      deliveries.push(message);
+      return {responses: [{success: true}]};
+    }},
+    logger: {info() {}},
+  });
+  const handlers = createMemberNotificationHandlers({send: sender.sendToUser});
+  const active = {end_sub: time(8000)};
+  const change = {before: snapshot({}), after: {...snapshot(active), ref: profile}};
+  for (latest of [undefined, {...active, uid: "other"}, {},
+    {...active, "web_push_preferences.account_activated": false}, active]) {
+    await handlers.onAccountActivated(change, context);
+  }
+  assert.equal(profileReads, 5);
+  assert.equal(deviceReads, 1);
+  assert.equal(deliveries.length, 1);
+  assert.deepEqual(deliveries[0].tokens, ["member-token"]);
+  assert.ok(!JSON.stringify(deliveries).includes("end_sub"));
+
+  // Support replies do not already have a profile. They still check opt-outs.
+  latest = {"web_push_preferences.assistant_reply": false};
+  const reply = snapshot({sender_role: "admin"});
+  reply.ref = {parent: {parent: {get: () => snapshot({user_uid: uid})}}};
+  await handlers.onAssistantReplyCreated(reply, context);
+  assert.equal(profileReads, 6);
+  assert.equal(deviceReads, 1);
 });
 
 test("an admin reply targets the conversation owner for text, image and voice", async () => {

@@ -222,12 +222,61 @@ Future<BingoCommentStatus?> loadBingoCommentStatus({
   );
 }
 
+Future<
+    ({
+      int? count,
+      List<BingoPublicComment>? previews,
+      BingoCommentStatus? status,
+      bool statusLoaded,
+    })> loadBingoStoryComments(DocumentReference? bingoReference) async {
+  BingoCommentStatus? status;
+  int? count;
+  List<BingoPublicComment>? previews;
+  var statusLoaded = false;
+  try {
+    count = await loadBingoCommentCount(
+      bingoReference: bingoReference,
+    );
+  } catch (_) {
+    // An unavailable aggregate must not hide locally available comments.
+  }
+  if (count == 0) {
+    return (
+      count: 0,
+      previews: const <BingoPublicComment>[],
+      status: null,
+      statusLoaded: true
+    );
+  }
+  try {
+    status = await loadBingoCommentStatus(
+      bingoReference: bingoReference,
+    );
+    statusLoaded = true;
+  } catch (_) {
+    // A missing acknowledgement must never prevent the Bingo story opening.
+  }
+  try {
+    previews = await loadBingoCommentPreviews(
+      bingoReference: bingoReference,
+    );
+  } catch (_) {
+    // The compact preview is optional and must not block the story either.
+  }
+  return (
+    count: count,
+    previews: previews,
+    status: status,
+    statusLoaded: statusLoaded
+  );
+}
+
 Future<int> loadBingoCommentCount({
   required DocumentReference? bingoReference,
 }) async {
   if (bingoReference == null) return 0;
   final snapshot = await bingoReference.collection('comments').count().get();
-  return snapshot.count ?? 0;
+  return snapshot.count ?? (throw StateError('Missing comment count'));
 }
 
 Future<BingoPublicComment?> loadBingoCommentPreview({

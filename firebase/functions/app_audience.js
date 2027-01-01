@@ -2,6 +2,7 @@ const {createHash} = require("node:crypto");
 const {HttpsError} = require("firebase-functions/v1/https");
 
 const halfHour = 30 * 60 * 1000;
+const periods = [1, 7, 30, 90];
 const installation = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const haiti = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Port-au-Prince",
@@ -18,6 +19,48 @@ function localTime(ms) {
 }
 
 const shift = (day, n) => new Date(Date.parse(day) + n * 86400000).toISOString().slice(0, 10);
+
+function audiencePeriod(days, since, {day, hour}) {
+  const requested = shift(day, 1 - days);
+  const start = since > requested ? since : requested;
+  const hourly = days === 1;
+  const length = hourly ? hour + 1 : 1 + (Date.parse(day) - Date.parse(start)) / 86400000;
+  const trend = {start, signedIn: Array(length).fill(0), signedOut: Array(length).fill(0)};
+  const totals = {visitors: 0, signedIn: 0, guests: 0, newUsers: 0, sessions: 0, trend};
+  // Resolve dates once per report, not once per installation and day.
+  const indices = new Map();
+  if (!hourly) {
+    for (let i = 0; i < length; i++) indices.set(shift(start, i), i);
+  }
+
+  function include({history, firstDay, lastDay}) {
+    if (lastDay < start) return;
+    let connected = false;
+    let guest = false;
+    for (const entry of history) {
+      if (entry.day < start || entry.day > day) continue;
+      connected ||= !!entry.connected;
+      guest ||= entry.guest;
+      totals.sessions += entry.sessions;
+      if (hourly) {
+        for (let i = 0; i < length; i++) {
+          const bit = 1 << i;
+          if (entry.connected & bit) trend.signedIn[i]++;
+          else if (entry.hours & bit) trend.signedOut[i]++;
+        }
+      } else {
+        const index = indices.get(entry.day);
+        if (entry.connected) trend.signedIn[index]++;
+        else trend.signedOut[index]++;
+      }
+    }
+    totals.visitors++;
+    if (connected) totals.signedIn++;
+    if (guest) totals.guests++;
+    if (firstDay >= start) totals.newUsers++;
+  }
+  return {days, start, include, totals};
+}
 
 // One private, bounded document per installation. Each bit marks an hour of
 // activity. No profile, Firebase UID or client-supplied time is stored.
@@ -87,7 +130,7 @@ function createAppAudience({firestore, clock = Date.now}) {
     if (
       !data ||
       Object.keys(data).length !== 1 ||
-      (data.recent !== true && ![1, 7, 30, 90].includes(data.days))
+      (data.recent !== true && !periods.includes(data.days))
     ) {
       throw new HttpsError("invalid-argument", "Période invalide.");
     }
@@ -100,44 +143,23 @@ function createAppAudience({firestore, clock = Date.now}) {
       return {active: count.data().count};
     }
 
-    const {day, hour} = localTime(now);
+    const today = localTime(now);
     const first = await records.orderBy("firstDay").limit(1).select("firstDay").get();
     const since = first.docs[0]?.get("firstDay");
     if (!since) return {visitors: null};
-    const requested = shift(day, 1 - data.days);
-    const start = since > requested ? since : requested;
-    const hourly = data.days === 1;
-    const length = hourly ? hour + 1 : 1 + (Date.parse(day) - Date.parse(start)) / 86400000;
-    const trend = {start, signedIn: Array(length).fill(0), signedOut: Array(length).fill(0)};
-    const totals = {visitors: 0, signedIn: 0, guests: 0, newUsers: 0, sessions: 0, trend};
-    const entries = records.where("lastDay", ">=", start).select("history", "firstDay");
+    // The same rows cover every shorter dashboard tab. Keep the requested
+    // report at the top level for clients that only understand one period.
+    const reports = periods.filter(days => days <= data.days)
+      .map(days => audiencePeriod(days, since, today));
+    const primary = reports.at(-1);
+    const entries = records.where("lastDay", ">=", primary.start).select("history", "firstDay", "lastDay");
     for await (const doc of entries.stream()) {
-      const {history, firstDay} = doc.data();
-      let connected = false;
-      let guest = false;
-      for (const entry of history) {
-        if (entry.day < start || entry.day > day) continue;
-        connected ||= !!entry.connected;
-        guest ||= entry.guest;
-        totals.sessions += entry.sessions;
-        if (hourly) {
-          for (let i = 0; i < length; i++) {
-            const bit = 1 << i;
-            if (entry.connected & bit) trend.signedIn[i]++;
-            else if (entry.hours & bit) trend.signedOut[i]++;
-          }
-        } else {
-          const index = (Date.parse(entry.day) - Date.parse(start)) / 86400000;
-          if (entry.connected) trend.signedIn[index]++;
-          else trend.signedOut[index]++;
-        }
-      }
-      totals.visitors++;
-      if (connected) totals.signedIn++;
-      if (guest) totals.guests++;
-      if (firstDay >= start) totals.newUsers++;
+      const row = doc.data();
+      for (const report of reports) report.include(row);
     }
-    return totals;
+    if (reports.length === 1) return primary.totals;
+    const shorter = Object.fromEntries(reports.slice(0, -1).map(r => [r.days, r.totals]));
+    return {...primary.totals, shorter};
   }
   return {record, read};
 }

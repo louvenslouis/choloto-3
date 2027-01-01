@@ -732,38 +732,14 @@ class _BingoStatusDialogBodyState extends State<_BingoStatusDialogBody>
   }
 
   Future<void> _loadCommentStatus(int index) async {
-    BingoCommentStatus? status;
-    int? count;
-    List<BingoPublicComment>? previews;
-    var statusLoaded = false;
-    var countLoaded = false;
-    try {
-      status = await loadBingoCommentStatus(
-        bingoReference: widget.stories[index].reference,
-      );
-      statusLoaded = true;
-    } catch (_) {
-      // A missing acknowledgement must never prevent the Bingo story opening.
+    final (:count, :previews, :status, :statusLoaded) =
+        await loadBingoStoryComments(widget.stories[index].reference);
+    if (!mounted || (!statusLoaded && count == null && previews == null)) {
+      return;
     }
-    try {
-      count = await loadBingoCommentCount(
-        bingoReference: widget.stories[index].reference,
-      );
-      countLoaded = true;
-    } catch (_) {
-      // The comment total is supporting UI and must not block the story either.
-    }
-    try {
-      previews = await loadBingoCommentPreviews(
-        bingoReference: widget.stories[index].reference,
-      );
-    } catch (_) {
-      // The compact preview is optional and must not block the story either.
-    }
-    if (!mounted || (!statusLoaded && !countLoaded && previews == null)) return;
     setState(() {
       if (statusLoaded) _commentStatuses[index] = status;
-      if (countLoaded) _commentCounts[index] = count;
+      if (count != null) _commentCounts[index] = count;
       if (previews != null) _commentPreviews[index] = previews;
     });
   }

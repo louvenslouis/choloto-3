@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:choloto/services/push_notification_service.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
 import 'package:cloud_firestore_platform_interface/cloud_firestore_platform_interface.dart';
 import 'package:firebase_auth_platform_interface/firebase_auth_platform_interface.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -65,6 +66,8 @@ class _Settings extends Fake implements NotificationSettings {
 
 class _MemberStore extends FirebaseFirestorePlatform {
   final writes = <String, Map<String, dynamic>>{};
+  int attempts = 0;
+  bool failWriteOnce = false;
   @override
   FirebaseFirestorePlatform delegateFor(
           {required FirebaseApp app, required String databaseId}) =>
@@ -86,7 +89,18 @@ class _Document extends DocumentReferencePlatform {
   _Document(super.firestore, super.path);
   @override
   Future<void> set(Map<String, dynamic> data, [SetOptions? options]) async {
-    (firestore as _MemberStore).writes[path] = data;
+    final store = firestore as _MemberStore;
+    store.attempts++;
+    if (store.failWriteOnce) {
+      store.failWriteOnce = false;
+      throw StateError('test offline');
+    }
+    store.writes[path] = data;
+  }
+
+  @override
+  Future<void> delete() async {
+    (firestore as _MemberStore).writes.remove(path);
   }
 }
 
@@ -159,6 +173,7 @@ void main() {
   final requests = <Map<String, dynamic>>[];
   late PushNotificationService service;
   var acknowledge = true;
+  late DateTime now;
   PushNotificationService newService() =>
       PushNotificationService.withClient(MockClient((request) async {
         expect(request.url.toString(),
@@ -171,7 +186,7 @@ void main() {
               'result': {'registered': acknowledge}
             }),
             200);
-      }));
+      }), now: () => now);
   setUpAll(() {
     FirebasePlatform.instance = _Core();
     FirebaseFirestorePlatform.instance = store;
@@ -180,6 +195,7 @@ void main() {
     FirebaseMessagingPlatform.instance = messaging;
   });
   setUp(() {
+    now = DateTime.utc(2026, 12, 28);
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
     auth.currentUser = null;
@@ -191,11 +207,99 @@ void main() {
       ..generation = 0
       ..tokenReads = 0;
     store.writes.clear();
+    store.attempts = 0;
+    store.failWriteOnce = false;
     requests.clear();
     acknowledge = true;
     service = newService();
   });
   tearDown(() => service.dispose());
+
+  test(
+      'auth restoration, multiple tabs and reload reuse a confirmed member token',
+      () async {
+    auth.currentUser = _User('member');
+    messaging.permission = AuthorizationStatus.authorized;
+    final otherTab = newService();
+    addTearDown(otherTab.dispose);
+    await Future.wait([
+      service.initialize(onOpen: (_) {}, onForeground: (_) {}),
+      otherTab.initialize(onOpen: (_) {}, onForeground: (_) {}),
+    ]);
+    await service.syncAuthorizedSubscription();
+    service.dispose();
+    service = newService();
+    await service.initialize(onOpen: (_) {}, onForeground: (_) {});
+    expect(service.enabled, isTrue);
+    expect(otherTab.enabled, isTrue);
+    expect(store.attempts, 1);
+    expect(store.writes.values.single, {
+      'token': 'browser-1',
+      'userId': 'member',
+      'locale': 'fr',
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    now = now.add(const Duration(days: 1));
+    await service.syncAuthorizedSubscription();
+    expect(store.attempts, 2);
+    await service.syncAuthorizedSubscription();
+    expect(store.attempts, 2);
+    expect(await service.disable(), isTrue);
+    expect(store.writes, isEmpty);
+    expect(requests, isEmpty);
+  });
+
+  test('failed, changed and legacy registrations always reach Firestore',
+      () async {
+    auth.currentUser = _User('member');
+    messaging.permission = AuthorizationStatus.authorized;
+    await SharedPreferencesAsync().setString('webPushOwnerUid', 'member');
+    store.failWriteOnce = true;
+    await service.initialize(onOpen: (_) {}, onForeground: (_) {});
+    expect(service.enabled, isFalse);
+    expect(store.writes, isEmpty);
+    await service.syncAuthorizedSubscription();
+    expect(service.enabled, isTrue);
+    expect(store.attempts, 2);
+    expect(store.writes.values.single['token'], 'browser-0');
+    service.setLanguageCode('cr');
+    await service.syncAuthorizedSubscription();
+    expect(store.attempts, 3);
+    expect(store.writes.values.single['locale'], 'cr');
+    messaging.generation++;
+    await service.syncAuthorizedSubscription();
+    expect(store.attempts, 4);
+    expect(store.writes.values.last['token'], 'browser-1');
+    auth.currentUser = _User('other');
+    await service.syncAuthorizedSubscription();
+    expect(store.attempts, 5);
+    expect(store.writes.keys.last, startsWith('user/other/webPushTokens/'));
+    expect(store.writes.values.last['token'], 'browser-2');
+    auth.currentUser = null;
+    await service.syncAuthorizedSubscription();
+    expect(service.enabled, isFalse);
+    expect(messaging.revocations, 2);
+    expect(store.attempts, 5);
+  });
+
+  test('an interrupted member opt-out cannot leave a deleted token confirmed',
+      () async {
+    auth.currentUser = _User('member');
+    messaging.permission = AuthorizationStatus.authorized;
+    await service.initialize(onOpen: (_) {}, onForeground: (_) {});
+    service.dispose();
+    service = newService();
+    await service.initialize(onOpen: (_) {}, onForeground: (_) {});
+    expect(store.attempts, 1);
+    messaging.failDeleteOnce = true;
+    expect(await service.disable(), isFalse);
+    expect(store.writes, isEmpty);
+    expect(await service.enable(), isTrue);
+    expect(store.attempts, 2);
+    expect(store.writes.values.single['token'], 'browser-1');
+  });
+
   test(
       'disabling survives sign-out and a different account in the same browser',
       () async {
@@ -325,7 +429,8 @@ void main() {
       service.initialize(onOpen: (_) {}, onForeground: (_) {}),
       second.initialize(onOpen: (_) {}, onForeground: (_) {}),
     ]);
-    expect(await Future.wait([service.enable(), second.enable()]), [true, true]);
+    expect(
+        await Future.wait([service.enable(), second.enable()]), [true, true]);
     expect(messaging.revocations, 1);
     expect(requests, [
       {'token': 'browser-1', 'locale': 'fr'}

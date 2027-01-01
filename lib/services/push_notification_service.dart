@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -56,12 +57,16 @@ String? webPushRoute(Map<String, dynamic> data,
 /// user action. On later visits an already-authorized browser is synchronized
 /// automatically without showing another permission prompt.
 class PushNotificationService extends ChangeNotifier {
-  PushNotificationService._() : _client = http.Client();
+  PushNotificationService._()
+      : _client = http.Client(),
+        _now = DateTime.now;
 
   @visibleForTesting
-  PushNotificationService.withClient(this._client);
+  PushNotificationService.withClient(this._client, {DateTime Function()? now})
+      : _now = now ?? DateTime.now;
 
   final http.Client _client;
+  final DateTime Function() _now;
 
   static final PushNotificationService instance = PushNotificationService._();
 
@@ -70,6 +75,7 @@ class PushNotificationService extends ChangeNotifier {
   static const String _guestLocaleKey = 'webPushGuestLocale';
   static const String _guestConsentKey = 'webPushGuestConsent';
   static const String _confirmedGuestTokenKey = 'webPushConfirmedGuestToken';
+  static const String _memberRegistrationKey = 'webPushMemberRegistration_v1';
   // Public browser key generated for the Firebase project choloto-6aa5b.
   // It is intentionally bundled in the Web client and is not a secret.
   static const String _vapidKey = String.fromEnvironment(
@@ -334,20 +340,40 @@ class PushNotificationService extends ChangeNotifier {
         await prefs.setString(_confirmedGuestTokenKey, token);
       }
     } else {
-      await prefs.setString(_ownerKey, uid);
+      if (previousOwner != uid) await prefs.setString(_ownerKey, uid);
       final tokenId = base64Url.encode(utf8.encode(token)).replaceAll('=', '');
       final document = FirebaseFirestore.instance
           .collection('user')
           .doc(uid)
           .collection('webPushTokens')
           .doc(tokenId);
-      await document.set({
-        'token': token,
-        'userId': uid,
-        'locale': locale,
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      // Startup, auth restoration and other tabs share one registration.
+      // Reconfirm on the next UTC day in case the remote document was removed.
+      final registration = sha256
+          .convert(utf8.encode(jsonEncode([
+            Firebase.app().options.projectId,
+            document.path,
+            locale,
+            _now().millisecondsSinceEpoch ~/ Duration.millisecondsPerDay,
+          ])))
+          .toString();
+      final confirmed = await prefs.getString(_memberRegistrationKey);
+      if (confirmed != registration) {
+        // A lost acknowledgement must not leave the previous locale confirmed.
+        if (confirmed != null) await prefs.remove(_memberRegistrationKey);
+        await document.set({
+          'token': token,
+          'userId': uid,
+          'locale': locale,
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        try {
+          await prefs.setString(_memberRegistrationKey, registration);
+        } catch (_) {
+          // Registration succeeded. A later sync can safely repeat the write.
+        }
+      }
       _tokenDocument = document;
     }
     _enabled = _signedInUid == uid;
@@ -356,6 +382,11 @@ class PushNotificationService extends ChangeNotifier {
   }
 
   Future<void> _revokeAddress(SharedPreferencesAsync prefs) async {
+    try {
+      await prefs.remove(_memberRegistrationKey);
+    } catch (_) {
+      // A cache failure must never prevent the FCM address being revoked.
+    }
     await FirebaseMessaging.instance.deleteToken();
     await prefs.remove(_confirmedGuestTokenKey);
     await prefs.remove(_ownerKey);

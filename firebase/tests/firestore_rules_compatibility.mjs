@@ -259,6 +259,45 @@ const publicBingoStories = await fetch(`${documentsUrl}:runQuery`, {
 });
 assert.equal(publicBingoStories.status, 200, 'signed-out home story query');
 assert.ok((await publicBingoStories.json()).some((row) => row.document?.name.endsWith('/bingo/public-bingo')));
+
+// Only the newest publication and the unexpired stories belong on Home.
+// Keep the original unrestricted query above for already installed clients.
+for (const [path, fields] of [
+  ['bingo/legacy-latest', {date: timestampValue('2026-08-11T11:00:00Z')}],
+  ['bingo/expired', {date: timestampValue(), expiration: timestampValue()}],
+  ['bingo/extended', {date: timestampValue('2026-07-01T12:00:00Z'), expiration: timestampValue('2026-08-12T00:00:00Z')}],
+  ['youtubeLinks/archived', {date: timestampValue('2026-08-10T11:59:59Z')}],
+  ['youtubeLinks/boundary', {date: timestampValue()}],
+  ['youtubeLinks/new', {date: timestampValue('2026-08-11T12:00:00Z')}],
+  ['youtubeLinks/future', {date: timestampValue('2026-08-11T12:00:01Z')}],
+]) {
+  expectStatus(await firestoreRequest(path, {method: 'PATCH', token: admin.token, fields}), 200, path);
+}
+const homeTime = timestampValue('2026-08-11T12:00:00Z');
+const byDate = [{field: {fieldPath: 'date'}, direction: 'DESCENDING'}];
+const timeFilter = (fieldPath, op, value) => ({fieldFilter: {field: {fieldPath}, op, value}});
+for (const token of [undefined, anonymousGuest.token, other.token]) {
+  async function homeQuery(collectionId, options) {
+    const response = await fetch(`${documentsUrl}:runQuery`, {
+      method: 'POST',
+      headers: {'content-type': 'application/json', ...(token && {authorization: `Bearer ${token}`})},
+      body: JSON.stringify({structuredQuery: {from: [{collectionId}], ...options}}),
+    });
+    assert.equal(response.status, 200, collectionId);
+    return (await response.json()).filter(row => row.document).map(row => row.document.name.split('/').at(-1));
+  }
+  assert.deepEqual(await homeQuery('bingo', {orderBy: byDate, limit: 1}), ['legacy-latest']);
+  assert.deepEqual((await homeQuery('bingo', {
+    where: timeFilter('expiration', 'GREATER_THAN_OR_EQUAL', homeTime),
+  })).sort(), ['extended', 'public-bingo']);
+  assert.deepEqual(await homeQuery('youtubeLinks', {
+    where: {compositeFilter: {op: 'AND', filters: [
+      timeFilter('date', 'GREATER_THAN_OR_EQUAL', timestampValue()),
+      timeFilter('date', 'LESS_THAN_OR_EQUAL', homeTime),
+    ]}},
+    orderBy: byDate, limit: 24,
+  }), ['new', 'boundary']);
+}
 expectStatus(
   await firestoreRequest('bingo/malformed-bingo', {
     method: 'PATCH',

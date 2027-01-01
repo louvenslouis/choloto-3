@@ -18,6 +18,10 @@ class StackbingoWidget extends StatefulWidget {
 
 class _StackbingoWidgetState extends State<StackbingoWidget> {
   late final StackbingoModel _model;
+  late final _latest = queryBingoRecord(
+    queryBuilder: (query) => query.orderBy('date', descending: true),
+    singleRecord: true,
+  );
   late final _entrance = AnimationInfo(
     trigger: AnimationTrigger.onPageLoad,
     effectsBuilder: () => [
@@ -57,10 +61,7 @@ class _StackbingoWidgetState extends State<StackbingoWidget> {
       width: double.infinity,
       height: height + inset * 2,
       child: StreamBuilder<List<BingoRecord>>(
-        stream: queryBingoRecord(
-          queryBuilder: (query) => query.orderBy('date', descending: true),
-          singleRecord: true,
-        ),
+        stream: _latest,
         builder: (context, snapshot) {
           if (!snapshot.hasData) {
             return Center(

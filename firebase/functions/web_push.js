@@ -23,11 +23,18 @@ async function removeInvalidRegistration(document) {
 }
 
 function createWebPushSender({firestore, messaging, logger}) {
-  async function deliver(query, notification, recipientUid) {
+  async function deliver(query, notification, recipientUid, currentProfile) {
     const {eventId, data, messages} = notification;
     const field = `web_push_preferences.${data.type}`;
     const users = firestore.collection("user");
-    if (recipientUid && (await users.doc(recipientUid).get()).get(field) === false) return;
+    if (recipientUid) {
+      // The activation handler has just reloaded this profile. Reuse only
+      // that recipient's snapshot and keep it separate from the FCM payload.
+      const owner = users.doc(recipientUid);
+      const profile = currentProfile && currentProfile.ref?.path === owner.path ?
+        currentProfile : await owner.get();
+      if (profile.get(field) === false) return;
+    }
     const [snapshot, muted] = await Promise.all([
       query.get(),
       recipientUid ? null : users.where(field, "==", false).select().get(),
@@ -92,13 +99,13 @@ function createWebPushSender({firestore, messaging, logger}) {
   return {
     sendToSubscribers: (notification) =>
       deliver(firestore.collectionGroup("webPushTokens"), notification),
-    sendToUser: (notification) => {
+    sendToUser: (notification, currentProfile) => {
       const {userId} = notification;
       if (typeof userId !== "string" || !userId || userId.includes("/")) {
         throw new Error("A member notification requires a single recipient UID");
       }
       const devices = firestore.collection("user").doc(userId).collection("webPushTokens");
-      return deliver(devices, notification, userId);
+      return deliver(devices, notification, userId, currentProfile);
     },
   };
 }

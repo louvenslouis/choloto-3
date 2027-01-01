@@ -51,6 +51,7 @@ class _TestFontManifest extends Fake implements AssetManifest {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setupFirebaseCoreMocks();
+  var subscriptions = 0;
 
   const exportDirectory = String.fromEnvironment('BINGO_VIP_VISUAL_DIR');
   const interFont = String.fromEnvironment('VIP_INTER_FONT');
@@ -114,8 +115,10 @@ void main() {
     ]);
     messenger.setMockMessageHandler(
       'dev.flutter.pigeon.cloud_firestore_platform_interface.FirebaseFirestoreHostApi.querySnapshot',
-      (_) async =>
-          const StandardMessageCodec().encodeMessage(['bingo-vip-test']),
+      (_) async {
+        subscriptions++;
+        return const StandardMessageCodec().encodeMessage(['bingo-vip-test']);
+      },
     );
     messenger.setMockMethodCallHandler(
       const MethodChannel(
@@ -290,6 +293,7 @@ void main() {
           }
 
           await capture('collapsed');
+          subscriptions = 0;
           // The whole header, including its logo, opens the details.
           await tester.tapAt(b);
           await tester.pump();
@@ -299,6 +303,10 @@ void main() {
           checkToggle(true);
           expect(cues, isEmpty);
           expect(find.byType(StackbingoWidget), findsOneWidget);
+          tester.element(find.byType(StackbingoWidget)).markNeedsBuild();
+          await tester.pump();
+          await tester.pump();
+          expect(subscriptions, 1);
           expect(find.text(strings.getText('ch00aogu')), findsOneWidget);
           expect(find.byIcon(Icons.thumbs_up_down_outlined), findsOneWidget);
           expect(find.text(strings.getText('bingo_story_like')), findsNothing);

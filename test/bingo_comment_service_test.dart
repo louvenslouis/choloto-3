@@ -24,10 +24,31 @@ class _Snapshot extends Fake implements QuerySnapshot<_Data> {
   final List<_Comment> docs;
 }
 
+class _Count extends Fake implements AggregateQuerySnapshot {
+  _Count(this.count);
+  @override
+  final int count;
+}
+
+class _CountQuery extends Fake implements AggregateQuery {
+  _CountQuery(this.comments);
+  final _Comments comments;
+  @override
+  Future<AggregateQuerySnapshot> get(
+      {AggregateSource source = AggregateSource.server}) async {
+    comments.operations.add('count');
+    if (comments.failCount) throw StateError('offline');
+    return _Count(comments.docs.length);
+  }
+}
+
 class _Comments extends MemoryCollection {
-  _Comments(this.docs) : super('bingo/public/comments');
+  _Comments(this.docs, this.failCount) : super('bingo/public/comments');
   final List<_Comment> docs;
   final operations = <String>[];
+  final bool failCount;
+  @override
+  AggregateQuery count() => _CountQuery(this);
 
   @override
   Query<_Data> orderBy(Object field, {bool descending = false}) {
@@ -49,8 +70,8 @@ class _Comments extends MemoryCollection {
 }
 
 class _Bingo extends MemoryReference {
-  _Bingo(List<_Comment> docs)
-      : comments = _Comments(docs),
+  _Bingo(List<_Comment> docs, {bool failCount = false})
+      : comments = _Comments(docs, failCount),
         super('bingo/public');
   final _Comments comments;
 
@@ -62,6 +83,25 @@ class _Bingo extends MemoryReference {
 }
 
 void main() {
+  test('an empty Bingo story skips further queries only after a confirmed zero',
+      () async {
+    final bingo = _Bingo([]);
+    final empty = await loadBingoStoryComments(bingo);
+    expect(empty.count, 0);
+    expect(empty.previews, isEmpty);
+    expect(empty.statusLoaded, isTrue);
+    expect(bingo.comments.operations, ['count']);
+
+    bingo.comments.docs.add(_Comment('legacy', {'text': 'Bravo !'}));
+    final populated = await loadBingoStoryComments(bingo);
+    expect(populated.count, 1);
+    expect(populated.previews!.single.text, 'Bravo !');
+    final offline = await loadBingoStoryComments(
+        _Bingo(bingo.comments.docs, failCount: true));
+    expect(offline.count, isNull);
+    expect(offline.previews!.single.id, 'legacy');
+  });
+
   test('only a permission denial checks for a Bingo writing suspension',
       () async {
     var checks = 0;

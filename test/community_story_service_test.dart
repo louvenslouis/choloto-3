@@ -271,6 +271,8 @@ void main() {
     final base = '${testEndpoint.path.substring(4)}/communityFeed';
     final ids = List.generate(31, (i) => i.toRadixString(16).padLeft(64, '0'));
     final cursors = <String?>[];
+    var counts = 0;
+    var likes = 0;
     Map<String, dynamic> document(String name, Map<String, dynamic> fields) =>
         {'name': name, 'updateTime': now, 'fields': fields};
     Map<String, dynamic> root(String id) => document('$base/$id', {
@@ -291,13 +293,17 @@ void main() {
           final cursor = body['structuredQuery']['startAt']?['values'][1]
               ['referenceValue'];
           cursors.add(cursor as String?);
-          expect(cursors.length, lessThanOrEqualTo(2));
+          expect(cursors.length, lessThanOrEqualTo(3));
+          final limit = body['structuredQuery']['limit'] as int;
+          final start =
+              cursor == null ? 0 : ids.indexOf(cursor.split('/').last) + 1;
           return result([
-            for (final id in cursor == null ? ids : [ids.last])
+            for (final id in ids.skip(start).take(limit))
               {'readTime': now, 'document': root(id)},
           ]);
         }
         if (path.endsWith(':runAggregationQuery')) {
+          counts++;
           return result([
             {
               'result': {
@@ -310,6 +316,7 @@ void main() {
         }
         expect(path, endsWith(':batchGet'));
         final name = body['documents'].single as String;
+        if (name.contains('/likes/')) likes++;
         expect(name, startsWith('$base/'));
         final id = name.substring(base.length + 1).split('/').first;
         return result([
@@ -328,13 +335,22 @@ void main() {
         ]);
       }),
     );
-    final target = (await service.get(ids.first))!;
+    final visible = await service.list();
+    expect(visible.items.map((item) => item.id), ids.take(12));
+    expect(visible.nextCursor, '$now|${ids[11]}');
+    expect(counts, 24);
+    expect(likes, 12);
+    final target = visible.items.first;
+    counts = likes = 0;
+    cursors.clear();
     await service.hideAuthor(target);
     expect(await service.get(ids[2]), isNull);
     final page = await service.list();
-    expect(cursors, [null, '$base/${ids[29]}']);
+    expect(cursors, [null, '$base/${ids[11]}', '$base/${ids[23]}']);
     expect(page.items.single.id, ids.last);
     expect(page.nextCursor, isNull);
+    expect(counts, 2);
+    expect(likes, 1);
   });
 
   test('guests cannot publish or comment and storage errors are recoverable',

@@ -55,7 +55,6 @@ class _CommunityDb {
   final Uri endpoint;
   final String? token;
   final CommunityGuestIdentity guest;
-  static const pageSize = 30;
   String get prefix =>
       endpoint.pathSegments.skipWhile((s) => s != 'projects').join('/');
   String root(String id) {
@@ -280,7 +279,8 @@ class _CommunityDb {
   }
 
   Future<({List<_CommunityDocument> docs, String? cursor})> page(
-      String path, String? cursor) async {
+      String path, String? cursor,
+      {int pageSize = 30}) async {
     final segments = path.split('/');
     final parent = segments.take(segments.length - 1).join('/');
     final timer = Stopwatch()..start();
@@ -355,19 +355,14 @@ class _CommunityDb {
       {bool filterHidden = true}) async {
     if (!doc.visibleTo(uid)) return null;
     final path = doc.path;
-    final key = await actor(doc.id, 'likes');
     try {
-      final values = await Future.wait<Object>([
+      // Discard unavailable stories and hidden authors before asking for
+      // the reader's reaction and both totals. The profile is shared per page.
+      final content = await Future.wait<Object>([
         read('$path/body/post'),
-        read('$path/likes/${key.key}'),
-        count(path, 'likes', field: 'liked', value: {'booleanValue': true}),
-        count(path, 'comments',
-            field: 'createdAt',
-            value: {'timestampValue': '1970-01-01T00:00:00Z'},
-            op: 'GREATER_THAN'),
         if (filterHidden) _hidden,
       ]);
-      final body = values[0] as _CommunityDocument;
+      final body = content.first as _CommunityDocument;
       if (!body.exists || doc.expired) return null;
       final authorUid = body.data['uid'];
       final isMine = uid != null && authorUid == uid;
@@ -378,6 +373,16 @@ class _CommunityDb {
         if (filterHidden && (await _hidden).containsKey(key)) return null;
         author = (reader: scope, key: key);
       }
+      final voter = await actor(doc.id, 'likes');
+      final values = await Future.wait<Object>([
+        read('$path/likes/${voter.key}'),
+        count(path, 'likes', field: 'liked', value: {'booleanValue': true}),
+        count(path, 'comments',
+            field: 'createdAt',
+            value: {'timestampValue': '1970-01-01T00:00:00Z'},
+            op: 'GREATER_THAN'),
+      ]);
+      if (doc.expired) return null;
       return CommunityPost(
           id: doc.id,
           text: body.caption,
@@ -385,9 +390,9 @@ class _CommunityDb {
           durationMs: int.tryParse(body.data['durationMs']?.toString() ?? ''),
           createdAt: doc.created,
           expiresAt: doc.expiry,
-          likeCount: values[2] as int,
-          commentCount: values[3] as int,
-          liked: (values[1] as _CommunityDocument).data['liked'] == true,
+          likeCount: values[1] as int,
+          commentCount: values[2] as int,
+          liked: (values[0] as _CommunityDocument).data['liked'] == true,
           isMine: isMine,
           publicUsername: PublicUsername.forUser(authorUid),
           author: author,

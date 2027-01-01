@@ -67,11 +67,23 @@ Future<List<YoutubeItemStruct>> _loadPublicYoutubeVideos() async {
   return response.items.toList(growable: false);
 }
 
+Query youtubeFeedQuery(Query records,
+    {DateTime? now, Duration window = youtubeStoryWindow}) {
+  if (now != null) {
+    records = records
+        .where('date', isGreaterThanOrEqualTo: now.subtract(window))
+        .where('date', isLessThanOrEqualTo: now);
+  }
+  return records.orderBy('date', descending: true);
+}
+
 Future<List<YoutubeItemStruct>> _loadFirestoreYoutubeVideos(
-  String fallbackTitle,
-) async {
+    String fallbackTitle,
+    {DateTime? now,
+    Duration window = youtubeStoryWindow}) async {
   final fallbackRecords = await queryYoutubeLinksRecordOnce(
-    queryBuilder: (records) => records.orderBy('date', descending: true),
+    queryBuilder: (records) =>
+        youtubeFeedQuery(records, now: now, window: window),
     limit: 24,
   );
   final fallbackVideos = fallbackRecords
@@ -130,7 +142,9 @@ Future<List<YoutubeItemStruct>> loadYoutubeStoryVideos({
   final sourceErrors = <Object>[];
   final sources = <YoutubeVideoSource>[
     publicSource ?? _loadPublicYoutubeVideos,
-    firestoreSource ?? () => _loadFirestoreYoutubeVideos(fallbackTitle),
+    firestoreSource ??
+        () => _loadFirestoreYoutubeVideos(fallbackTitle,
+            now: now, window: window),
   ];
 
   var cachedVideos = <YoutubeItemStruct>[];

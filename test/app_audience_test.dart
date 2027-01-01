@@ -32,6 +32,67 @@ void main() {
     ]);
   });
 
+  test(
+      'a restart reuses only a confirmed visit for the same installation and session',
+      () async {
+    var now = DateTime.utc(2026, 12, 28, 10, 35, 30);
+    final calls = <(bool, String?)>[];
+    AppAudience create() => AppAudience(
+          now: () => now,
+          send: (id, guest, member) async => calls.add((guest, member)),
+        );
+    await create().onSession('member');
+    now = now.add(const Duration(seconds: 50));
+    final restored = create();
+    await restored.onSession('member');
+    expect(calls, [(false, 'member')]);
+    now = now.add(const Duration(seconds: 10));
+    await restored.onSession('member');
+    await create().onSession('other');
+    final guest = create();
+    await guest.onSession(null);
+    await guest.onGuest();
+    await guest.onGuest();
+    expect(calls, [
+      (false, 'member'),
+      (false, 'member'),
+      (false, 'other'),
+      (false, null),
+      (true, null),
+    ]);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('app_audience_id_v1');
+    final replacement = create();
+    await replacement.onGuest();
+    await replacement.onSession(null);
+    expect(calls, hasLength(6));
+    expect(calls.last, (true, null));
+  });
+
+  test(
+      'a new hour, an offline visit and a clock rollback never silence retries',
+      () async {
+    var now = DateTime.utc(2026, 12, 28, 10, 59, 55);
+    var attempts = 0;
+    Future<void> visit() => AppAudience(
+          now: () => now,
+          send: (id, guest, member) async {
+            attempts++;
+            if (attempts == 1) throw StateError('offline');
+          },
+        ).onSession(null);
+    await visit();
+    await visit();
+    await visit();
+    expect(attempts, 2);
+    now = now.add(const Duration(seconds: 5));
+    await visit();
+    expect(attempts, 3);
+    now = now.subtract(const Duration(days: 1));
+    await visit();
+    expect(attempts, 4);
+  });
+
   testWidgets('only refreshes a foreground session every ten minutes',
       (tester) async {
     var sent = 0;

@@ -1,4 +1,5 @@
 const {createHash} = require("node:crypto");
+const {FieldPath} = require("firebase-admin/firestore");
 const {orderedPage, pageCursor, pageSize, idPattern} = require("./community_paging");
 const {HttpsError} = require("firebase-functions/v1/https");
 
@@ -59,13 +60,33 @@ function createCommunityStories({firestore, clock = Date.now}) {
   const posts = firestore.collection("communityStories");
   const suspensions = firestore.collection("communitySuspensions");
 
-  // Both getAll implementations return a snapshot even for a missing document.
-  // Cache those misses too, but only within the current request or transaction.
+  // Most authors have no ban and most readers have not liked every post.
+  // A list only needs matches. An IN clause accepts at most 30 references.
+  async function matchingDocuments(collection, refs, ...fields) {
+    const found = [];
+    for (let i = 0; i < refs.length; i += 30) {
+      const ids = refs.slice(i, i + 30);
+      try {
+        const page = await collection.where(FieldPath.documentId(), "in", ids).select(...fields).get();
+        found.push(...page.docs);
+      } catch (error) {
+        // Preserve the original point reads if an index is unavailable.
+        if (error.code !== 9 && error.code !== "failed-precondition") throw error;
+        found.push(...(await firestore.getAll(...ids)).filter(doc => doc.exists));
+      }
+    }
+    return found;
+  }
+
   async function readSuspensions(reader, keys, cache = new Map()) {
     const missing = new Set(keys.filter((key) => key && !cache.has(key)));
     if (missing.size) {
       const refs = Array.from(missing, (key) => suspensions.doc(key));
-      const bans = await reader.getAll(...refs, {fieldMask: ["until"]});
+      // Transactions still need missing snapshots to create a ban atomically.
+      const bans = reader === firestore ?
+        await matchingDocuments(suspensions, refs, "until") :
+        await reader.getAll(...refs, {fieldMask: ["until"]});
+      for (const key of missing) cache.set(key, null);
       for (const ban of bans) cache.set(ban.id, ban);
     }
     return cache;
@@ -116,10 +137,12 @@ function createCommunityStories({firestore, clock = Date.now}) {
         next = next.startAfter(page.docs[page.size - 1]);
       }
       const visible = docs.slice(0, pageSize);
-      const likes = memberKey && visible.length ?
-        await firestore.getAll(...visible.map((doc) => likeRef(doc.ref))) : [];
+      const refs = memberKey ? visible.map(doc => likeRef(doc.ref)) : [];
+      const matches = refs.length ? await matchingDocuments(firestore.collectionGroup("reactions"), refs) : [];
+      // The same reader has the same document ID on different posts.
+      const likes = new Set(matches.map(doc => doc.ref.path));
       const serverTime = clock();
-      const items = visible.map((doc, index) => publicPost(doc.id, doc.data(), likes[index]?.exists === true, memberKey))
+      const items = visible.map((doc, index) => publicPost(doc.id, doc.data(), likes.has(refs[index]?.path), memberKey))
         .filter((post) => post.expiresAt > serverTime);
       return {posts: items, nextCursor: pageCursor(docs), serverTime};
     }

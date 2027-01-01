@@ -535,7 +535,7 @@ class _CommunityStoryViewerState extends State<CommunityStoryViewer>
         crText: 'Estati apre a',
         enText: 'Next status');
     // Keep the segments legible even when several pages of posts are open.
-    const segmentWindow = 12;
+    const segmentWindow = CommunityStoryService.storyPageSize;
     final segmentStart = _index ~/ segmentWindow * segmentWindow;
 
     return Scaffold(

@@ -28,6 +28,7 @@ Stream<List<BingoRecord>> _watchMonth(DateTime start, DateTime end) =>
 class _CalendrierWidgetState extends State<CalendrierWidget> {
   late CalendrierModel _model;
   late DateTime _displayedMonth;
+  late Stream<List<BingoRecord>> _monthRecords;
 
   static const _monthNames = <String, List<String>>{
     'fr': [
@@ -92,6 +93,20 @@ class _CalendrierWidgetState extends State<CalendrierWidget> {
     _model = createModel(context, () => CalendrierModel());
     final now = DateTime.now();
     _displayedMonth = DateTime(now.year, now.month);
+    _watchDisplayedMonth();
+  }
+
+  @override
+  void didUpdateWidget(CalendrierWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.watchMonth != widget.watchMonth) _watchDisplayedMonth();
+  }
+
+  void _watchDisplayedMonth() {
+    _monthRecords = widget.watchMonth(
+      _displayedMonth,
+      DateTime(_displayedMonth.year, _displayedMonth.month + 1),
+    );
   }
 
   @override
@@ -115,9 +130,14 @@ class _CalendrierWidgetState extends State<CalendrierWidget> {
   }
 
   void _changeMonth(int amount) {
+    _showMonth(DateTime(_displayedMonth.year, _displayedMonth.month + amount));
+  }
+
+  void _showMonth(DateTime month) {
+    if (month == _displayedMonth) return;
     setState(() {
-      _displayedMonth =
-          DateTime(_displayedMonth.year, _displayedMonth.month + amount);
+      _displayedMonth = month;
+      _watchDisplayedMonth();
     });
   }
 
@@ -131,16 +151,13 @@ class _CalendrierWidgetState extends State<CalendrierWidget> {
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
-    final startOfMonth = DateTime(_displayedMonth.year, _displayedMonth.month);
-    final startOfNextMonth =
-        DateTime(_displayedMonth.year, _displayedMonth.month + 1);
 
     return DecoratedBox(
       decoration: theme.designToken.home.panel,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12.0, 12.0, 12.0, 10.0),
         child: StreamBuilder<List<BingoRecord>>(
-          stream: widget.watchMonth(startOfMonth, startOfNextMonth),
+          stream: _monthRecords,
           builder: (context, snapshot) {
             final bingosByDay = <int, List<BingoRecord>>{};
             for (final bingo in snapshot.data ?? const <BingoRecord>[]) {
@@ -175,8 +192,7 @@ class _CalendrierWidgetState extends State<CalendrierWidget> {
                   onNext: () => _changeMonth(1),
                   onToday: () {
                     final now = DateTime.now();
-                    setState(
-                        () => _displayedMonth = DateTime(now.year, now.month));
+                    _showMonth(DateTime(now.year, now.month));
                   },
                 ),
                 const SizedBox(height: 12.0),
@@ -202,7 +218,8 @@ class _CalendrierWidgetState extends State<CalendrierWidget> {
                 const SizedBox(height: 7.0),
                 Expanded(
                   child: snapshot.hasError
-                      ? _CalendarError(onRetry: () => setState(() {}))
+                      ? _CalendarError(
+                          onRetry: () => setState(_watchDisplayedMonth))
                       : _MonthGrid(
                           month: _displayedMonth,
                           bingosByDay: bingosByDay,

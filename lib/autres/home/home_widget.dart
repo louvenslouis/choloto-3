@@ -27,6 +27,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
+import 'home_bingo.dart';
 import 'home_model.dart';
 export 'home_model.dart';
 
@@ -161,10 +162,7 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
     logFirebaseEvent('HOME_PAGE_Home_ON_INIT_STATE');
     logFirebaseEvent('Home_bingorequette');
     if (_bingoStoriesSubscription != null) return;
-    _bingoStoriesSubscription = queryBingoRecord(
-      queryBuilder: (bingoRecord) =>
-          bingoRecord.orderBy('date', descending: true),
-    ).listen(
+    _bingoStoriesSubscription = watchHomeBingos(getCurrentTimestamp).listen(
       (records) {
         final isInitialSnapshot = !_bingoInitialSnapshotHandled;
         _bingoInitialSnapshotHandled = true;
