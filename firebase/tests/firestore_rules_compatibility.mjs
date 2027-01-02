@@ -898,17 +898,24 @@ for (const id of ['archive-a', 'archive-b']) {
     fields: {date: archiveDate, created_by: stringValue(admin.uid), numeros: stringArray(['07'])},
   }), 200, 'publish older cross');
 }
-async function readCrossPage(after) {
+// Historical data can include undated and incorrectly typed publications.
+for (const [id, fields] of [['undated', {}], ['not-a-timestamp', {date: stringValue('2000-01-01')}]]) {
+  expectStatus(await firestoreRequest(`croix/${id}`, {
+    method: 'PATCH', token: 'owner', fields,
+  }), 200, 'seed historical cross');
+}
+async function readCrossPage(after, legacy = false) {
   const date = {fieldPath: 'date'};
+  const lowerBound = {fieldFilter: {field: date, op: 'GREATER_THAN_OR_EQUAL', value: timestampValue('0001-01-01T00:00:00Z')}};
   const response = await fetch(`${documentsUrl}:runQuery`, {
     method: 'POST',
     headers: {'content-type': 'application/json', authorization: `Bearer ${owner.token}`},
     body: JSON.stringify({structuredQuery: {
       from: [{collectionId: 'croix'}],
-      where: {compositeFilter: {op: 'AND', filters: [
-        {fieldFilter: {field: date, op: 'GREATER_THAN_OR_EQUAL', value: timestampValue('0001-01-01T00:00:00Z')}},
+      where: legacy ? {compositeFilter: {op: 'AND', filters: [
+        lowerBound,
         {fieldFilter: {field: date, op: 'LESS_THAN_OR_EQUAL', value: timestampValue('9999-12-31T23:59:59.999999999Z')}},
-      ]}},
+      ]}} : lowerBound,
       orderBy: [date, {fieldPath: '__name__'}].map(field => ({field, direction: 'DESCENDING'})),
       ...(after && {startAt: {values: [after.fields.date, {referenceValue: after.name}], before: false}}),
       limit: 2,
@@ -918,10 +925,12 @@ async function readCrossPage(after) {
   assert.equal(response.status, 200, JSON.stringify(body));
   return body.flatMap(row => row.document ? [row.document] : []);
 }
-const firstCrossPage = await readCrossPage();
-assert.deepEqual(firstCrossPage.map(doc => doc.name.split('/').pop()), ['dashboard-publication', 'archive-b']);
-const nextCrossPage = await readCrossPage(firstCrossPage[1]);
-assert.deepEqual(nextCrossPage.map(doc => doc.name.split('/').pop()), ['archive-a']);
+for (const legacy of [false, true]) {
+  const firstCrossPage = await readCrossPage(null, legacy);
+  assert.deepEqual(firstCrossPage.map(doc => doc.name.split('/').pop()), ['dashboard-publication', 'archive-b']);
+  const nextCrossPage = await readCrossPage(firstCrossPage[1], legacy);
+  assert.deepEqual(nextCrossPage.map(doc => doc.name.split('/').pop()), ['archive-a']);
+}
 
 // The new optional engagement aggregate is written as a partial, idempotent
 // profile update. It must preserve all released-client fields and remain

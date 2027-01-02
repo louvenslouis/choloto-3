@@ -66,9 +66,9 @@ Future<CroixHistoryPage> loadCroixHistory(
 
   var query = FirebaseFirestore.instance
       .collection('croix')
-      .where('date',
-          isGreaterThanOrEqualTo: Timestamp(-62135596800, 0),
-          isLessThanOrEqualTo: Timestamp(253402300799, 999999999))
+      // One timestamp bound filters out missing and non-timestamp dates.
+      // FlutterFire Web rounds the maximum timestamp up to the invalid year 10000.
+      .where('date', isGreaterThanOrEqualTo: Timestamp(-62135596800, 0))
       .orderBy('date', descending: true);
   if (sharedId != null) {
     final target = await FirebaseFirestore.instance

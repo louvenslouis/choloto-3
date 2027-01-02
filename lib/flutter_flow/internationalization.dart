@@ -2499,6 +2499,21 @@ final kTranslationsMap = <Map<String, Map<String, String>>>[
       'cr': 'Renouvle kounye a',
       'en': 'Renew now',
     },
+    'play_test_title': {
+      'fr': 'CHOLOTO sur Android',
+      'cr': 'CHOLOTO sou Android',
+      'en': 'CHOLOTO on Android',
+    },
+    'play_test_join': {
+      'fr': 'Rejoindre le test',
+      'cr': 'Patisipe nan tès la',
+      'en': 'Join the test',
+    },
+    'play_test_open_failed': {
+      'fr': 'Impossible d’ouvrir Google Play. Réessayez.',
+      'cr': 'Google Play pa ouvri. Eseye ankò.',
+      'en': 'Couldn’t open Google Play. Try again.',
+    },
     'subscription_expiration_reminder_later': {
       'fr': 'Plus tard',
       'cr': 'Pita',

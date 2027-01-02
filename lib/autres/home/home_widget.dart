@@ -27,6 +27,9 @@ import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
+import 'android_test_browser.dart'
+    if (dart.library.js_interop) 'android_test_browser_web.dart';
+import 'android_test_invitation.dart';
 import 'home_bingo.dart';
 import 'home_model.dart';
 export 'home_model.dart';
@@ -58,6 +61,7 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
   List<BingoRecord> _bingoRecords = const [];
   DateTime? _latestSubscriptionExpiration;
   bool _homeDialogsReady = false;
+  bool _showingPlayInvitation = false;
   bool _subscriptionReminderHandled = false;
   bool _refreshingYoutubeStories = false;
   bool _youtubeStoriesLoading = true;
@@ -220,6 +224,24 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
     }
     _homeDialogsReady = true;
     await _maybeShowSubscriptionExpirationReminder();
+    if (!mounted ||
+        !canOfferPlayTest ||
+        widget.bingoId != null ||
+        _subscriptionReminderHandled ||
+        !loggedIn ||
+        currentUserUid.isEmpty) {
+      return;
+    }
+    final invitation = AndroidTestInvitation(FFAppState().prefs, currentUserUid);
+    if (!invitation.isDue(currentUser?.email, DateTime.now())) return;
+    _showingPlayInvitation = true;
+    try {
+      await invitation.show(context);
+    } finally {
+      _showingPlayInvitation = false;
+    }
+    // The VIP clock or the existing profile stream may have updated meanwhile.
+    if (mounted) await _maybeShowSubscriptionExpirationReminder();
   }
 
   Future<void> _applyBingoRecords(
@@ -324,6 +346,7 @@ class _HomeWidgetState extends State<HomeWidget> with WidgetsBindingObserver {
     if (!mounted ||
         now == null ||
         !_homeDialogsReady ||
+        _showingPlayInvitation ||
         _subscriptionReminderHandled ||
         expiration == null ||
         !shouldShowSubscriptionExpirationReminder(
